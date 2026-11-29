@@ -42,7 +42,7 @@ final class Queue {
 		add_action( self::REQUEUE, [ RequeueJob::class, 'run' ], 10, 2 );
 		add_action( self::CLEANUP, [ CleanupJob::class, 'run' ] );
 		add_action( self::RECONCILE, [ ReconcileJob::class, 'run' ], 10, 1 );
-		add_action( self::BACKUP, [ BackupJob::class, 'run' ] );
+		add_action( self::BACKUP, [ \GemOffload\Backups\Backups::class, 'run_slice' ] );
 
 		add_action( 'action_scheduler_init', [ self::class, 'schedule_recurring' ] );
 		add_action( 'init', [ self::class, 'schedule_recurring_fallback' ], 20 );

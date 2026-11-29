@@ -49,11 +49,6 @@ class Settings {
 			'signed_url_ttl'   => 300,
 			'private_delivery' => 'redirect',
 			'contexts'         => [],
-			'backups'          => [
-				'enabled'   => false,
-				'frequency' => 'daily',
-				'keep_days' => 30,
-			],
 			'theme'            => [
 				'default_mode' => 'light',
 			],
@@ -134,11 +129,6 @@ class Settings {
 			'signed_url_ttl'   => max( 1, min( 604800, (int) $merged['signed_url_ttl'] ) ),
 			'private_delivery' => in_array( $merged['private_delivery'], [ 'redirect', 'stream' ], true ) ? $merged['private_delivery'] : 'redirect',
 			'contexts'         => self::sanitize_contexts( is_array( $merged['contexts'] ) ? $merged['contexts'] : [] ),
-			'backups'          => [
-				'enabled'   => ! empty( $merged['backups']['enabled'] ),
-				'frequency' => in_array( $merged['backups']['frequency'] ?? '', [ 'daily', 'weekly' ], true ) ? $merged['backups']['frequency'] : 'daily',
-				'keep_days' => in_array( (int) ( $merged['backups']['keep_days'] ?? 0 ), [ 7, 14, 30, 90 ], true ) ? (int) $merged['backups']['keep_days'] : 30,
-			],
 			'theme'            => [
 				'default_mode' => 'dark' === ( $merged['theme']['default_mode'] ?? '' ) ? 'dark' : 'light',
 			],

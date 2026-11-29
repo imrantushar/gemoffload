@@ -4,8 +4,10 @@ namespace GemOffload;
 use GemOffload\Admin\Assets;
 use GemOffload\Admin\Menu;
 use GemOffload\Admin\Notices;
+use GemOffload\Api\BackupController;
 use GemOffload\Api\RestController;
 use GemOffload\Backups\Backups;
+use GemOffload\Backups\Gate;
 use GemOffload\Integrations\Integrations;
 use GemOffload\Jobs\Queue;
 use GemOffload\Media\MediaHooks;
@@ -30,6 +32,8 @@ final class Plugin {
 	}
 
 	private function __construct() {
+		// Before other plugins write anything: close the site while a restore swaps data.
+		add_action( 'plugins_loaded', [ Gate::class, 'check' ], -1000 );
 		add_action( 'plugins_loaded', [ $this, 'boot' ], 20 );
 	}
 
@@ -42,6 +46,7 @@ final class Plugin {
 		Queue::init();
 		Integrations::init();
 		Backups::init();
+		BackupController::init();
 		MediaHooks::init();
 		PrivateDelivery::init();
 		RestController::init();

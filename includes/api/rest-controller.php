@@ -1,7 +1,6 @@
 <?php
 namespace GemOffload\Api;
 
-use GemOffload\Backups\Backups;
 use GemOffload\Contexts;
 use GemOffload\Http\StorageException;
 use GemOffload\Items\Item;
@@ -50,7 +49,7 @@ final class RestController {
 			[
 				'methods'             => 'POST',
 				'callback'            => [ self::class, 'save_settings' ],
-				'permission_callback' => $admin,
+				'permission_callback' => [ self::class, 'can_connect' ],
 			],
 		] );
 
@@ -69,23 +68,27 @@ final class RestController {
 			'/queue/resume'        => [ 'POST', 'queue_resume' ],
 			'/queue/pause'         => [ 'POST', 'queue_pause' ],
 			'/menu'                => [ 'GET', 'menu' ],
-			'/backups'             => [ 'GET', 'backups' ],
-			'/backups/run'         => [ 'POST', 'backups_run' ],
-			'/backups/download'    => [ 'POST', 'backups_download' ],
-			'/backups/delete'      => [ 'POST', 'backups_delete' ],
 		];
 
 		foreach ( $routes as $route => $def ) {
 			register_rest_route( self::NS, $route, [
 				'methods'             => $def[0],
 				'callback'            => [ self::class, $def[1] ],
-				'permission_callback' => $admin,
+				'permission_callback' => 0 === strpos( $route, '/connection/' ) ? [ self::class, 'can_connect' ] : $admin,
 			] );
 		}
 	}
 
 	public static function can_manage(): bool {
 		return current_user_can( 'manage_options' );
+	}
+
+	/**
+	 * Changing where files go needs a super admin on a network: the main
+	 * site's bucket also receives backups of every site.
+	 */
+	public static function can_connect(): bool {
+		return self::can_manage() && ( ! is_multisite() || ! is_main_site() || current_user_can( 'manage_network_options' ) );
 	}
 
 	// ── Settings ────────────────────────────────────────────────────────────
@@ -310,8 +313,6 @@ final class RestController {
 		$source = sanitize_text_field( (string) $request->get_param( 'source' ) );
 		if ( 'media' === $source ) {
 			$args['source_type'] = 'attachment';
-		} elseif ( Backups::CONTEXT === $source ) {
-			$args['source_type'] = Backups::CONTEXT;
 		} elseif ( '' !== $source ) {
 			$integration        = Integrations::get( $source );
 			$args['contexts']   = $integration ? $integration->contexts() : [ $source ];
@@ -352,7 +353,6 @@ final class RestController {
 		foreach ( Integrations::detected() as $key => $integration ) {
 			$sources[] = [ 'value' => $key, 'label' => $integration->label() ];
 		}
-		$sources[] = [ 'value' => Backups::CONTEXT, 'label' => __( 'Database backups', 'gemoffload' ) ];
 
 		return new WP_REST_Response( [
 			'items'   => $rows,
@@ -535,80 +535,6 @@ final class RestController {
 	public static function queue_pause(): WP_REST_Response {
 		Queue::pause( 'manual', __( 'Paused by an administrator.', 'gemoffload' ) );
 		return new WP_REST_Response( Queue::state() );
-	}
-
-	// ── Database backups ────────────────────────────────────────────────────
-
-	public static function backups(): WP_REST_Response {
-		$run  = Backups::running();
-		$list = [];
-		foreach ( Backups::all( 50 ) as $item ) {
-			$list[] = [
-				'id'         => $item->source_id,
-				'created_at' => gmdate( 'c', $item->source_id ),
-				'size'       => (int) $item->size_bytes,
-				'status'     => $item->status,
-				'filename'   => $item->filename(),
-				'error'      => (string) $item->last_error,
-			];
-		}
-
-		$progress = null;
-		if ( $run ) {
-			$tables   = (array) $run['tables'];
-			$progress = [
-				'id'          => (int) $run['id'],
-				'status'      => $run['status'],
-				'table'       => $tables[ $run['table_index'] ] ?? '',
-				'table_index' => min( (int) $run['table_index'] + 1, count( $tables ) ),
-				'tables'      => count( $tables ),
-				'rows'        => (int) $run['rows'],
-				'started_at'  => gmdate( 'c', (int) $run['started_at'] ),
-			];
-		}
-
-		$last = get_option( Backups::LAST_OPTION, null );
-		if ( is_array( $last ) ) {
-			$last['finished_at'] = gmdate( 'c', (int) $last['finished_at'] );
-		}
-
-		return new WP_REST_Response( [
-			'blocker'  => Backups::blocker(),
-			'handled_by' => Backups::handled_by(),
-			'running'  => $progress,
-			'last'     => $last,
-			'backups'  => $list,
-			'next_due' => Backups::enabled() && ! $run ? gmdate( 'c', isset( $last['started_at'] ) ? max( time(), (int) $last['started_at'] + ( Backups::FREQUENCIES[ Settings::value( 'backups.frequency', 'daily' ) ] ?? DAY_IN_SECONDS ) - HOUR_IN_SECONDS ) : time() ) : null,
-		] );
-	}
-
-	public static function backups_run() {
-		$run = Backups::start( 'manual' );
-		if ( is_wp_error( $run ) ) {
-			return new WP_Error( $run->get_error_code(), $run->get_error_message(), [ 'status' => 409 ] );
-		}
-		return self::backups();
-	}
-
-	public static function backups_download( WP_REST_Request $request ) {
-		$item = Backups::find( absint( $request->get_param( 'id' ) ) );
-		if ( ! $item || ! $item->is_synced() ) {
-			return new WP_Error( 'gemoffload_not_found', __( 'This backup is not stored.', 'gemoffload' ), [ 'status' => 404 ] );
-		}
-		$url = Manager::signed_url_for( $item, [ 'ttl' => 5 * MINUTE_IN_SECONDS ] );
-		if ( is_wp_error( $url ) ) {
-			return new WP_Error( $url->get_error_code(), $url->get_error_message(), [ 'status' => 502 ] );
-		}
-		return new WP_REST_Response( [ 'url' => $url ] );
-	}
-
-	public static function backups_delete( WP_REST_Request $request ): WP_REST_Response {
-		$id = absint( $request->get_param( 'id' ) );
-		if ( $id && Backups::find( $id ) ) {
-			Manager::delete( Ref::of( Backups::CONTEXT, $id ) );
-			ItemRepository::forget( Backups::CONTEXT, $id );
-		}
-		return self::backups();
 	}
 
 	public static function menu(): WP_REST_Response {

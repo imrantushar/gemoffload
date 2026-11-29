@@ -109,7 +109,7 @@ final class Contexts {
 
 	/**
 	 * @param bool $internal Include contexts managed on their own screen
-	 *                       (database backups).
+	 *                       (such as plugin-internal ones).
 	 */
 	public static function all( bool $internal = false ): array {
 		$out = [];
