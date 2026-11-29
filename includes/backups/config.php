@@ -41,12 +41,14 @@ final class Config {
 				'database' => [
 					'frequency' => 'manual',
 					'time'      => '02:00',
+					'replace'   => false,
 				],
 				'files'    => [
 					'frequency'   => 'manual',
 					'time'        => '03:00',
 					'incremental' => false,
 					'full_every'  => 7,
+					'replace'     => false,
 				],
 			],
 			'retention'         => [
@@ -186,6 +188,9 @@ final class Config {
 			}
 			if ( isset( $in['time'] ) && preg_match( '/^([01]\d|2[0-3]):[0-5]\d$/', (string) $in['time'] ) ) {
 				$config['schedule'][ $key ]['time'] = $in['time'];
+			}
+			if ( isset( $in['replace'] ) ) {
+				$config['schedule'][ $key ]['replace'] = (bool) $in['replace'];
 			}
 			if ( 'files' === $key && isset( $in['incremental'] ) ) {
 				$config['schedule'][ $key ]['incremental'] = (bool) $in['incremental'];

@@ -29,6 +29,36 @@ const Row = ( { checked, onChange, title, children } ) => (
 	</div>
 );
 
+/** What happens to earlier scheduled backups when a new one is saved. */
+const ReplaceChoice = ( { kind, rule, onChange } ) => {
+	const options = [
+		[ false, __( 'Keep earlier backups', 'gemoffload' ), __( 'Old ones are removed only by the limits under "How long to keep backups".', 'gemoffload' ) ],
+		[ true, __( 'Replace the previous backup', 'gemoffload' ), 'database' === kind
+			? __( 'Earlier scheduled database backups are deleted.', 'gemoffload' )
+			: __( 'Earlier scheduled file backups are deleted.', 'gemoffload' ) ],
+	];
+	return (
+		<fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+			<legend className="gemoffload-label mb-2 p-0">{ __( 'When a new backup is saved', 'gemoffload' ) }</legend>
+			{ options.map( ( [ value, title, help ] ) => (
+				<label key={ title } className="flex cursor-pointer items-start gap-2 text-[13px] text-[var(--gemoffload-font-color)]">
+					<input type="radio" name={ `gemoffload-replace-${ kind }` } className="mt-[2px]" checked={ !! rule.replace === value } onChange={ () => onChange( value ) } />
+					<span>
+						{ title }
+						<span className="block text-[12px] text-[var(--gemoffload-text-muted)]">{ help }</span>
+					</span>
+				</label>
+			) ) }
+			{ rule.replace && (
+				<GOSAlert type="warning">
+					{ __( 'Only the latest scheduled backup stays: if a problem goes unnoticed until after the next run, the good copy is already gone. The old backup is deleted from every destination, and only after the new one is stored on all of them. Manual and pre-update backups are not replaced.', 'gemoffload' ) }
+					{ 'files' === kind && rule.incremental && ` ${ __( 'With incremental backups, the old set is deleted after the next full backup.', 'gemoffload' ) }` }
+				</GOSAlert>
+			) }
+		</fieldset>
+	);
+};
+
 const lines = ( text ) => text.split( '\n' ).map( ( s ) => s.trim() ).filter( Boolean );
 
 const Options = ( { data, setData, dispatch } ) => {
@@ -95,6 +125,9 @@ const Options = ( { data, setData, dispatch } ) => {
 									</label>
 								) }
 							</div>
+						) }
+						{ 'manual' !== form.schedule[ kind ].frequency && (
+							<ReplaceChoice kind={ kind } rule={ form.schedule[ kind ] } onChange={ ( v ) => schedule( kind, 'replace', v ) } />
 						) }
 					</Card>
 				) ) }

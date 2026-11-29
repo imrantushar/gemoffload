@@ -131,6 +131,9 @@ Encrypted backups cannot be opened without it, by anyone. Keep a copy outside th
 = What do I need for scheduled backups? =
 WP-Cron. On a low-traffic site, call wp-cron.php from a server cron job.
 
+= Does a new backup replace the previous one? =
+Not by default: each run is stored separately and old ones go by the number or age limits. Each schedule can instead replace the previous backup: earlier scheduled backups are deleted only after the new one reached every destination. Manual and pre-update backups are never replaced, and with incremental backups the old set goes after the next full backup.
+
 = What are the limits? =
 The database export is not a single point-in-time snapshot: rows written while it runs may or may not be included. Restoring needs the site's plugin, theme and upload folders to be on the same disk as wp-content. Google Drive, Dropbox and OneDrive need an app you register with the service, with the redirect address shown in the destination.
 

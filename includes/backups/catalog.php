@@ -145,8 +145,44 @@ final class Catalog {
 	}
 
 	/**
-	 * Delete backups beyond the keep rules. The newest backup of the database
-	 * and of the files always stays, as does anything a kept one builds on.
+	 * Scheduled backups that a newer scheduled one stands in for, where the
+	 * schedule is set to replace. A newer backup counts only when it reached
+	 * every destination, and an old one goes only when each part it holds has
+	 * been backed up again.
+	 *
+	 * @param array[] $all Newest first.
+	 * @return array<string,true>
+	 */
+	private static function replaced( array $all ): array {
+		$schedule = Config::get()['schedule'];
+		$covered  = [];
+		$out      = [];
+
+		foreach ( $all as $id => $entry ) {
+			$m = $entry['manifest'];
+			if ( 'scheduled' !== $m['trigger'] ) {
+				continue;
+			}
+			if ( ! array_diff( $m['components'], $covered ) ) {
+				$out[ $id ] = true;
+			}
+			if ( ! empty( $entry['failed'] ) ) {
+				continue;
+			}
+			foreach ( $m['components'] as $component ) {
+				$kind = 'database' === $component ? 'database' : 'files';
+				if ( ! empty( $schedule[ $kind ]['replace'] ) ) {
+					$covered[] = $component;
+				}
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Delete replaced backups and those beyond the keep rules. The newest
+	 * backup of the database and of the files always stays, as does anything a
+	 * kept one builds on.
 	 */
 	public static function apply_retention( string $current = '' ): int {
 		$rules = Config::get()['retention'];
@@ -155,10 +191,15 @@ final class Catalog {
 		$all   = self::all();
 		$keep  = [];
 		$kept  = 0;
-		$newest = [];
+		$newest   = [];
+		$replaced = self::replaced( $all );
 
 		foreach ( $all as $id => $entry ) {
 			$m = $entry['manifest'];
+			// Not kept and not counted; a kept backup that builds on it still saves it.
+			if ( isset( $replaced[ $id ] ) && $id !== $current ) {
+				continue;
+			}
 			if ( 'pre-restore' === $m['trigger'] ) {
 				if ( $m['created'] > time() - 14 * DAY_IN_SECONDS ) {
 					$keep[ $id ] = true;
