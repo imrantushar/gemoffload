@@ -133,10 +133,16 @@ final class ItemRepository {
 	public static function claim( int $id, array $from = [ Item::PENDING, Item::FAILED ] ): bool {
 		global $wpdb;
 		$placeholders = implode( ',', array_fill( 0, count( $from ), '%s' ) );
+		$now          = current_time( 'mysql', true );
 		// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- one placeholder per spread value, built above.
-		$changed = $wpdb->query( $wpdb->prepare( "UPDATE %i SET status = %s, updated_at = %s WHERE id = %d AND status IN ({$placeholders})", self::table(), Item::UPLOADING, current_time( 'mysql', true ), $id, ...$from ) );
+		$changed = $wpdb->query( $wpdb->prepare( "UPDATE %i SET status = %s, updated_at = %s WHERE id = %d AND status IN ({$placeholders})", self::table(), Item::UPLOADING, $now, $id, ...$from ) );
 		self::$cache = [];
-		return 1 === (int) $changed;
+		if ( 0 !== $changed || ! in_array( Item::UPLOADING, $from, true ) ) {
+			return 1 === (int) $changed;
+		}
+		// A continuing upload claimed in the same second as its last write
+		// changes nothing, which MySQL reports as no rows.
+		return (bool) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM %i WHERE id = %d AND status = %s AND updated_at = %s', self::table(), $id, Item::UPLOADING, $now ) );
 	}
 
 	public static function delete( int $id ): void {

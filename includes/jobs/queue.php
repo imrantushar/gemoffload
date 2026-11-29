@@ -53,11 +53,21 @@ final class Queue {
 	}
 
 	/**
-	 * Queue a job unless the same one is already waiting.
+	 * Queue a job unless the same one is already waiting. A running one does
+	 * not count: jobs queue their next batch, or their own retry, from inside
+	 * their run.
 	 */
 	public static function enqueue( string $hook, array $args = [], int $delay = 0 ): void {
 		if ( self::has_action_scheduler() ) {
-			if ( as_has_scheduled_action( $hook, $args, self::GROUP ) ) {
+			// Not as_has_scheduled_action(): that also matches running actions.
+			$waiting = as_get_scheduled_actions( [
+				'hook'     => $hook,
+				'args'     => $args,
+				'group'    => self::GROUP,
+				'status'   => 'pending',
+				'per_page' => 1,
+			], 'ids' );
+			if ( $waiting ) {
 				return;
 			}
 			if ( $delay > 0 ) {
