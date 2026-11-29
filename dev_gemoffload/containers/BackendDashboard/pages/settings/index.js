@@ -12,7 +12,7 @@ import ConnectionTab from './ConnectionTab';
 import MediaTab from './MediaTab';
 import SecurityTab from './SecurityTab';
 import ContextsTab from './ContextsTab';
-import BackupsTab from './BackupsTab';
+import BackupsTab from './backups';
 import { ChoiceCard, SectionTitle } from './common';
 
 const TABS = [
@@ -167,7 +167,7 @@ export default function Settings() {
 	const tabProps = { form, meta: data, setSetting, setCredential, setProvider, isDirty, saving, onSave: handleSave };
 
 	return (
-		<PageLayout title={ __( 'Settings', 'gemoffload' ) } actions={ saveButton }>
+		<PageLayout title={ __( 'Settings', 'gemoffload' ) } actions={ activeTab === 'backups' ? null : saveButton }>
 			<NavigationBlocker when={ isDirty && ! saving } />
 			{ ! form ? (
 				<div className="flex flex-col gap-6 md:flex-row">
