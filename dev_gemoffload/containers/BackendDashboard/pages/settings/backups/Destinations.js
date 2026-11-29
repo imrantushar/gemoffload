@@ -10,6 +10,7 @@ import CodeBlock from '@GOSComponents/CodeBlock';
 import { notify } from '@GOSUtils/helper';
 import { SectionTitle } from '../common';
 import { Card, request } from './shared';
+import DestinationGuide, { fieldId } from './Guides';
 
 // PHP sends an empty map as [].
 const clone = ( rows ) => rows.map( ( r ) => ( { ...r, settings: Array.isArray( r.settings ) ? {} : { ...r.settings } } ) );
@@ -79,6 +80,8 @@ const Destinations = ( { data, setData, dispatch } ) => {
 
 						{ type.unavailable && <GOSAlert type="warning">{ type.unavailable }</GOSAlert> }
 
+						<DestinationGuide row={ row } index={ i } type={ type } redirectUri={ data.redirect_uri } />
+
 						<div className="grid grid-cols-1 gap-4 md:grid-cols-2">
 							{ type.fields.map( ( field ) => {
 								const value = row.settings[ field.key ] ?? '';
@@ -96,7 +99,7 @@ const Destinations = ( { data, setData, dispatch } ) => {
 										{ 'select' === field.type ? (
 											<GOSSelect value={ value } onChange={ set } options={ Object.entries( field.options ).map( ( [ v, label ] ) => ( { value: v, label } ) ) } />
 										) : (
-											<input className="gemoffload-input" type={ 'password' === field.type ? 'password' : 'text' } autoComplete={ 'password' === field.type ? 'new-password' : 'off' } value={ value } onFocus={ ( e ) => 'password' === field.type && e.target.select() } onChange={ ( e ) => set( e.target.value ) } />
+											<input id={ fieldId( i, field.key ) } className="gemoffload-input" type={ 'password' === field.type ? 'password' : 'text' } autoComplete={ 'password' === field.type ? 'new-password' : 'off' } value={ value } onFocus={ ( e ) => 'password' === field.type && e.target.select() } onChange={ ( e ) => set( e.target.value ) } />
 										) }
 									</Field>
 								);

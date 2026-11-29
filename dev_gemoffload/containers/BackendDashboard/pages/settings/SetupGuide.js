@@ -230,7 +230,7 @@ const customSteps = ( s, c ) => [
 
 // ── Guide ────────────────────────────────────────────────────────────────
 
-const Step = ( { step, index } ) => {
+export const Step = ( { step, index } ) => {
 	const fills = ( step.fills || [] ).filter( Boolean );
 	const done = isDone( fills );
 	return (
