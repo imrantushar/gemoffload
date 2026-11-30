@@ -227,13 +227,25 @@ class Settings {
 		$s    = self::get();
 		$name = 'private' === $visibility ? $s['buckets']['private']['name'] : $s['buckets']['public']['name'];
 
-		// One bucket configured: it serves both kinds. Private files then still
-		// get signed URLs, but the admin is warned that the bucket must not be public.
-		if ( '' === $name ) {
-			$name = 'private' === $visibility ? $s['buckets']['public']['name'] : $s['buckets']['private']['name'];
+		// A private file never falls back to the public bucket: no usable
+		// private bucket, no bucket at all.
+		if ( 'private' === $visibility ) {
+			return self::has_private_bucket() ? $name : '';
 		}
 
-		return $name;
+		// Only a private bucket: it may hold public files too.
+		return '' !== $name ? $name : $s['buckets']['private']['name'];
+	}
+
+	/**
+	 * A private bucket of its own, not the public one under another role, and
+	 * not found to be publicly readable.
+	 */
+	public static function has_private_bucket(): bool {
+		$buckets = self::get()['buckets'];
+		$name    = (string) $buckets['private']['name'];
+
+		return '' !== $name && $name !== $buckets['public']['name'] && ! Security\BucketCheck::exposed();
 	}
 
 	private static function bucket_name( $name ): string {

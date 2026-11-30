@@ -103,7 +103,7 @@ abstract class Integration {
 	}
 
 	public static function has_private_bucket(): bool {
-		return '' !== (string) Settings::value( 'buckets.private.name', '' );
+		return Settings::has_private_bucket();
 	}
 
 	/**

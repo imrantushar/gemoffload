@@ -21,6 +21,7 @@ const STEP_LABELS = {
 	put: __( 'Upload a probe file', 'gemoffload' ),
 	head: __( 'Read it back', 'gemoffload' ),
 	delete: __( 'Delete it', 'gemoffload' ),
+	private: __( 'Refuse reading without a key', 'gemoffload' ),
 };
 
 const ProviderCard = ( { provider, active, onSelect, disabled } ) => (
@@ -269,7 +270,7 @@ const ConnectionTab = ( { form, meta, setSetting, setCredential, setProvider, is
 					</Field>
 					<Field
 						label={ __( 'Private bucket', 'gemoffload' ) }
-						help={ __( 'Keep "Block public access" on. Leave empty to share the public bucket (not recommended).', 'gemoffload' ) }
+						help={ __( 'Keep "Block public access" on. Without it, no file can be made private.', 'gemoffload' ) }
 					>
 						<input id="gemoffload-f-private-bucket" className="gemoffload-input" value={ s.buckets.private.name } onChange={ ( e ) => setSetting( [ 'buckets', 'private', 'name' ], e.target.value.trim().toLowerCase() ) } placeholder="my-site-protected" />
 					</Field>

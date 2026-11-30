@@ -14,6 +14,7 @@ use GemOffload\Manager;
 use GemOffload\Providers\Presets;
 use GemOffload\Providers\S3CompatibleDriver;
 use GemOffload\Ref;
+use GemOffload\Security\BucketCheck;
 use GemOffload\Security\Credentials;
 use GemOffload\Settings;
 use GemOffload\Utils\Conflicts;
@@ -133,6 +134,10 @@ final class RestController {
 			'credentials' => Credentials::for_display(),
 			'providers'   => Presets::catalog(),
 			'contexts'    => Contexts::all(),
+			'private_bucket' => [
+				'usable'  => Settings::has_private_bucket(),
+				'exposed' => BucketCheck::exposed(),
+			],
 			'conflicts'   => Conflicts::active(),
 			'site_origin' => self::origin( home_url() ),
 			'constants'   => [
@@ -167,10 +172,29 @@ final class RestController {
 			if ( '' === $bucket || in_array( $bucket, $tested, true ) ) {
 				continue;
 			}
-			$tested[]  = $bucket;
+			$tested[] = $bucket;
+			$report   = $driver->test( $bucket );
+
+			if ( 'private' === $role && $report['ok'] ) {
+				$private           = BucketCheck::EXPOSED !== BucketCheck::run( $driver, $settings, $bucket );
+				$report['steps'][] = [
+					'name' => 'private',
+					'ok'   => $private,
+					'ms'   => 0,
+				];
+				if ( ! $private ) {
+					$report['ok']    = false;
+					$report['error'] = [
+						'code'    => 'PublicBucket',
+						'message' => __( 'Anyone can read this bucket without signing in.', 'gemoffload' ),
+						'hint'    => __( 'Turn on "Block public access" (or remove the public domain), then test again. No private files are uploaded until then.', 'gemoffload' ),
+					];
+				}
+			}
+
 			$results[] = [
 				'role'   => $role,
-				'report' => $driver->test( $bucket ),
+				'report' => $report,
 			];
 		}
 
@@ -246,10 +270,26 @@ final class RestController {
 				'message' => __( 'R2 serves public files only through a custom domain or the r2.dev subdomain. Add a Public URL, or public files keep being served from this server.', 'gemoffload' ),
 			];
 		}
-		if ( $settings['buckets']['public']['name'] && ! $settings['buckets']['private']['name'] ) {
+		if ( BucketCheck::exposed() ) {
+			$warnings[] = [
+				'type'    => 'error',
+				'message' => __( 'The private bucket is publicly readable: anyone could download the files in it. Block public access, then test the connection. No private files are uploaded until then.', 'gemoffload' ),
+			];
+		} elseif ( $settings['enabled'] && ! Settings::has_private_bucket() ) {
 			$warnings[] = [
 				'type'    => 'info',
-				'message' => __( 'Private files share the public bucket. They still need a signed URL, but use a separate private bucket so a public bucket policy can never expose them.', 'gemoffload' ),
+				'message' => __( 'Files can\'t be marked private until you add a private bucket that is separate from the public one.', 'gemoffload' ),
+			];
+		}
+		$shared = ItemRepository::count_private_in( (string) $settings['buckets']['public']['name'] );
+		if ( $shared ) {
+			$warnings[] = [
+				'type'    => 'warning',
+				'message' => sprintf(
+					/* translators: %d: number of objects */
+					__( '%d private objects are still in the public bucket. Add a private bucket, then run "Offload existing media" to move them.', 'gemoffload' ),
+					$shared
+				),
 			];
 		}
 		$waiting = Integrations::waiting();
@@ -423,7 +463,10 @@ final class RestController {
 		}
 
 		if ( null !== $request->get_param( 'private' ) ) {
-			MediaHooks::set_private( $id, (bool) $request->get_param( 'private' ) );
+			$want = (bool) $request->get_param( 'private' );
+			if ( ! MediaHooks::set_private( $id, $want ) && $want && ! MediaHooks::is_private( $id ) && ! Settings::has_private_bucket() ) {
+				return new WP_Error( 'gemoffload_no_private_bucket', MediaHooks::no_private_bucket_message(), [ 'status' => 409 ] );
+			}
 		}
 
 		Integrations::forget( $id );
@@ -495,6 +538,7 @@ final class RestController {
 				'available' => Manager::available(),
 				'label'     => MediaHooks::status_label( $id ),
 				'private'   => MediaHooks::is_private( $id ),
+				'can_private' => Settings::has_private_bucket(),
 				'locked'    => (bool) $uses,
 				'uses'      => $uses,
 				'orphaned'  => ! $uses && (bool) MediaHooks::private_by( $id ),

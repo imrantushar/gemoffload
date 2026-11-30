@@ -44,6 +44,9 @@ final class UploadJob {
 		}
 
 		try {
+			if ( $item->is_private() && ( ! Settings::has_private_bucket() || Settings::bucket_for( 'private' ) !== $item->bucket ) ) {
+				throw new StorageException( 'NoPrivateBucket', __( 'This private file is waiting for a private bucket that is not publicly readable.', 'gemoffload' ) );
+			}
 			if ( ! is_readable( $item->local_path ) ) {
 				throw new StorageException( 'LocalFileMissing', sprintf( /* translators: %s: file path */ __( 'The local file %s is missing.', 'gemoffload' ), $item->local_path ) );
 			}

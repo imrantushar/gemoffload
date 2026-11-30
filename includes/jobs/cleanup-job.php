@@ -24,6 +24,8 @@ final class CleanupJob {
 			return;
 		}
 
+		\GemOffload\Security\BucketCheck::refresh();
+
 		global $wpdb;
 		$table = ItemRepository::table();
 

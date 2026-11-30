@@ -98,6 +98,11 @@ final class MediaHooks {
 			return;
 		}
 
+		// Nowhere private to put it: leave what is stored exactly as it is.
+		if ( $private && ! Settings::has_private_bucket() ) {
+			return;
+		}
+
 		$visibility = $context['visibility'];
 		$bucket     = Settings::bucket_for( $visibility );
 		$basedir    = trailingslashit( wp_get_upload_dir()['basedir'] );
@@ -210,6 +215,10 @@ final class MediaHooks {
 	 * private bucket (uploaded, checked, then removed from the public one).
 	 */
 	public static function claim( int $attachment_id, string $by ): void {
+		if ( ! Settings::has_private_bucket() ) {
+			return;
+		}
+
 		$list = self::private_by( $attachment_id );
 		if ( ! in_array( $by, $list, true ) ) {
 			$list[] = $by;
@@ -303,10 +312,15 @@ final class MediaHooks {
 		$private = self::is_private( $post->ID );
 		$label   = self::status_label( $post->ID );
 		$uses    = Integrations::uses( $post->ID );
+		$blocked = ! $private && ! Settings::has_private_bucket();
 
 		$html  = '<p style="margin:0 0 6px">' . esc_html( $label ) . '</p>';
-		$html .= '<label><input type="checkbox" name="attachments[' . (int) $post->ID . '][gemoffload_private]" value="1" ' . checked( $private, true, false ) . disabled( (bool) $uses, true, false ) . ' /> ';
+		$html .= '<label><input type="checkbox" name="attachments[' . (int) $post->ID . '][gemoffload_private]" value="1" ' . checked( $private, true, false ) . disabled( (bool) $uses || $blocked, true, false ) . ' /> ';
 		$html .= esc_html__( 'Private: keep in the private bucket and serve through a signed URL after an access check', 'gemoffload' ) . '</label>';
+
+		if ( $blocked && ! $uses ) {
+			$html .= '<p class="description" style="margin:6px 0 0">' . esc_html( self::no_private_bucket_message() ) . '</p>';
+		}
 
 		if ( $uses ) {
 			// Products decide while they use the file; the box can't be unticked.
@@ -345,12 +359,16 @@ final class MediaHooks {
 
 	/**
 	 * An admin ticks or unticks "Private". Ignored while a product uses the
-	 * file: the product decides then.
+	 * file (the product decides then), and refused without a private bucket.
 	 *
 	 * @return bool Whether the choice was applied.
 	 */
 	public static function set_private( int $id, bool $want ): bool {
 		if ( Integrations::uses( $id ) ) {
+			return false;
+		}
+
+		if ( $want && ! self::is_private( $id ) && ! Settings::has_private_bucket() ) {
 			return false;
 		}
 
@@ -366,6 +384,10 @@ final class MediaHooks {
 			}
 		}
 		return true;
+	}
+
+	public static function no_private_bucket_message(): string {
+		return __( 'Marking files private needs a private bucket that is not publicly readable. Add one under GemOffload → Settings → Connection.', 'gemoffload' );
 	}
 
 	public static function columns( array $columns ): array {

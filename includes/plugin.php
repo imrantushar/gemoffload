@@ -51,6 +51,9 @@ final class Plugin {
 		PrivateDelivery::init();
 		RestController::init();
 
+		// Before the reconcile below, so nothing moves into a public bucket.
+		add_action( 'gemoffload/settings_saved', [ Security\BucketCheck::class, 'refresh' ], 5, 0 );
+
 		// A context switched back on, or a bucket just connected.
 		add_action( 'gemoffload/settings_saved', [ Integrations::class, 'schedule_reconcile' ] );
 

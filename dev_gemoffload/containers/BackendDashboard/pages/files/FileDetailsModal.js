@@ -215,7 +215,7 @@ const FileDetailsModal = ( { attachmentId, onClose, onSaved } ) => {
 											</div>
 											<GOSToggle
 												checked={ !! form.private }
-												disabled={ cloud.locked || ! cloud.available }
+												disabled={ cloud.locked || ! cloud.available || ( ! cloud.private && ! cloud.can_private ) }
 												onChange={ ( v ) => setForm( { ...form, private: v } ) }
 												label={ __( 'Private', 'gemoffload' ) }
 											/>
@@ -229,6 +229,9 @@ const FileDetailsModal = ( { attachmentId, onClose, onSaved } ) => {
 													) ) }
 												</ul>
 											</div>
+										) }
+										{ cloud.available && ! cloud.private && ! cloud.can_private && (
+											<p className="gemoffload-help">{ __( 'Marking files private needs a private bucket that is not publicly readable. Add one under Settings → Connection.', 'gemoffload' ) }</p>
 										) }
 										{ cloud.orphaned && (
 											<p className="gemoffload-help">{ __( 'Made private by a product that no longer uses it. It stays private until you switch this off.', 'gemoffload' ) }</p>
