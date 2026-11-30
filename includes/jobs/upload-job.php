@@ -109,6 +109,8 @@ final class UploadJob {
 
 			if ( 'attachment' === $item->source_type && ( $item->is_private() || 'keep' !== Settings::value( 'media.local_files', 'keep' ) ) ) {
 				Queue::enqueue( Queue::REMOVE_LOCAL, [ $item->source_id ], 30 );
+			} elseif ( RemoveLocalJob::removes_local( $item ) ) {
+				Queue::enqueue( Queue::REMOVE_ITEM, [ $item->id ], 30 );
 			}
 		} catch ( StorageException $e ) {
 			self::fail( $item, $e );

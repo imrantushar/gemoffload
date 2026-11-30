@@ -61,6 +61,49 @@ final class RemoveLocalJob {
 		}
 	}
 
+	/**
+	 * One private file a product stores outside the media library, for a
+	 * context that asked for its local copy to be removed.
+	 */
+	public static function run_item( $item_id ): void {
+		$item = ItemRepository::find( (int) $item_id );
+		if ( ! $item || ! self::removes_local( $item ) || ! $item->is_synced() || 'removed' === $item->local_state || ! empty( $item->meta['kept_local'] ) ) {
+			return;
+		}
+
+		if ( Fingerprint::changed( $item ) ) {
+			Manager::upload( $item->local_path, Ref::of( $item->source_type, $item->source_id ), [
+				'variant'    => $item->variant,
+				'visibility' => $item->visibility,
+				'filename'   => $item->filename(),
+			] );
+			return;
+		}
+
+		// Only ever delete inside uploads, wherever the path claims to be.
+		$real    = realpath( $item->local_path );
+		$uploads = realpath( wp_get_upload_dir()['basedir'] );
+		if ( ! $real || ! $uploads || 0 !== strpos( wp_normalize_path( $real ), trailingslashit( wp_normalize_path( $uploads ) ) ) ) {
+			return;
+		}
+
+		// Removing the file must not break the address the product saved.
+		$context = Contexts::get( $item->source_type );
+		if ( ! empty( $context['keep_address'] ) && ! OldAddress::works( (string) pathinfo( $item->local_path, PATHINFO_EXTENSION ) ) ) {
+			return;
+		}
+
+		self::remove( $item );
+	}
+
+	public static function removes_local( Item $item ): bool {
+		if ( 'attachment' === $item->source_type || ! $item->is_private() ) {
+			return false;
+		}
+		$context = Contexts::get( $item->source_type );
+		return $context && $context['enabled'] && ! empty( $context['remove_local'] );
+	}
+
 	private static function remove( Item $item ): void {
 		if ( '' !== $item->local_path && file_exists( $item->local_path ) ) {
 			wp_delete_file( $item->local_path );

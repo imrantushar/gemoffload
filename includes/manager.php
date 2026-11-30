@@ -4,9 +4,11 @@ namespace GemOffload;
 use GemOffload\Http\StorageException;
 use GemOffload\Items\Fingerprint;
 use GemOffload\Items\Item;
+use GemOffload\Items\LocalCopy;
 use GemOffload\Items\ItemRepository;
 use GemOffload\Jobs\Queue;
 use GemOffload\Media\PrivateDelivery;
+use GemOffload\Media\UrlRewriter;
 use GemOffload\Providers\Endpoint;
 use GemOffload\Providers\S3CompatibleDriver;
 use WP_Error;
@@ -24,6 +26,10 @@ if ( ! defined( 'ABSPATH' ) ) {
  *   $url = Manager::temporary_url( Ref::of( 'storeengine.download', 42 ), [ 'filename' => 'Guide.pdf' ] );
  */
 final class Manager {
+
+	/** Version of the public methods and hooks, described in docs/public-api.md. */
+	const API_VERSION = 1;
+
 
 	const FEATURES = [ 'upload', 'url', 'temporary_url', 'stream', 'delete', 'status', 'contexts', 'multipart' ];
 
@@ -299,6 +305,58 @@ final class Manager {
 
 	public static function item( Ref $ref, string $variant = 'original' ): ?Item {
 		return ItemRepository::find_variant( $ref->context, $ref->id, $variant );
+	}
+
+	/**
+	 * A path to read the file from, downloading it when the local copy was
+	 * removed. Works on any request, front end included. Private files are
+	 * fetched into a temporary folder, never back into uploads; don't keep the
+	 * path beyond the current request.
+	 *
+	 * @return string|WP_Error
+	 */
+	public static function local_copy( Ref $ref, string $variant = 'original' ) {
+		$item = ItemRepository::find_variant( $ref->context, $ref->id, $variant );
+		if ( ! $item ) {
+			return new WP_Error( 'gemoffload_not_found', __( 'This file is not in cloud storage.', 'gemoffload' ) );
+		}
+		return LocalCopy::path( $item );
+	}
+
+	/**
+	 * The stored file recorded for a path on this server, or null.
+	 */
+	public static function find_by_path( string $path ): ?Item {
+		return ItemRepository::find_by_path( $path );
+	}
+
+	/**
+	 * What to link to for a file known by its local path: the public cloud URL,
+	 * or the access-checked link for a private file. Null when it isn't stored
+	 * yet, so the caller keeps its own URL.
+	 */
+	public static function url_for_path( string $path ): ?string {
+		$item = self::find_by_path( $path );
+		return $item && $item->is_synced() ? UrlRewriter::cloud_url( $item ) : null;
+	}
+
+	/**
+	 * The link to print into a page for a private file. It runs the access
+	 * check on every click and only then creates a signed URL.
+	 */
+	public static function access_url( Ref $ref, string $variant = 'original' ): ?string {
+		$item = ItemRepository::find_variant( $ref->context, $ref->id, $variant );
+		return $item && $item->is_synced() && $item->is_private() ? PrivateDelivery::url( $item ) : null;
+	}
+
+	/**
+	 * Stored files, newest first.
+	 *
+	 * @param array $args context, id, status, page, per_page (up to 100).
+	 * @return array{items:Item[],total:int}
+	 */
+	public static function items( array $args = [] ): array {
+		return ItemRepository::query( $args );
 	}
 
 	/**

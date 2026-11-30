@@ -8,6 +8,7 @@ use GemOffload\Integrations\Integrations;
 use GemOffload\Items\ItemRepository;
 use GemOffload\Jobs\DownloadBackJob;
 use GemOffload\Media\MediaHooks;
+use GemOffload\Media\OldAddress;
 use GemOffload\Jobs\MigrateJob;
 use GemOffload\Jobs\Queue;
 use GemOffload\Manager;
@@ -134,6 +135,7 @@ final class RestController {
 			'credentials' => Credentials::for_display(),
 			'providers'   => Presets::catalog(),
 			'contexts'    => Contexts::all(),
+			'old_address_failing' => OldAddress::failing(),
 			'private_bucket' => [
 				'usable'  => Settings::has_private_bucket(),
 				'exposed' => BucketCheck::exposed(),
@@ -289,6 +291,17 @@ final class RestController {
 					/* translators: %d: number of objects */
 					__( '%d private objects are still in the public bucket. Add a private bucket, then run "Offload existing media" to move them.', 'gemoffload' ),
 					$shared
+				),
+			];
+		}
+		$failing = OldAddress::failing();
+		if ( $failing ) {
+			$warnings[] = [
+				'type'    => 'warning',
+				'message' => sprintf(
+					/* translators: %s: file extensions */
+					__( 'This server doesn\'t pass missing %s files to WordPress, so protected plugin files of these types stay on the server and open at their old address. Send missing files in uploads to index.php, as WordPress\'s standard rules do.', 'gemoffload' ),
+					implode( ', ', $failing )
 				),
 			];
 		}

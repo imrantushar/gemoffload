@@ -60,7 +60,23 @@ final class Contexts {
 			'source'      => '',
 			'locked'      => [],
 			'kinds'       => [],
+			// Which card it appears under; contexts of one product share it.
+			'product'     => '',
+			// New protections for existing sites start switched off.
+			'opt_in'      => false,
+			// Private files only: delete the local copy once it is verified.
+			'remove_local' => false,
+			// With remove_local: only remove once the file's old address keeps
+			// working through WordPress.
+			'keep_address' => false,
+			// The unguessable old address itself opens the file.
+			'link_is_key'  => false,
+			// callable( Item $item, int $user_id ): bool, for private links.
+			'can_access'  => null,
 		] );
+		if ( '' === self::$contexts[ $key ]['product'] ) {
+			self::$contexts[ $key ]['product'] = '' !== self::$contexts[ $key ]['source'] ? self::$contexts[ $key ]['source'] : self::$contexts[ $key ]['label'];
+		}
 		self::$contexts[ $key ]['key'] = $key;
 	}
 
@@ -81,7 +97,7 @@ final class Contexts {
 		$overrides = Settings::get()['contexts'][ $key ] ?? [];
 		$overrides = is_array( $overrides ) ? $overrides : [];
 
-		$context['enabled'] = ! isset( $overrides['enabled'] ) || (bool) $overrides['enabled'];
+		$context['enabled'] = isset( $overrides['enabled'] ) ? (bool) $overrides['enabled'] : empty( $context['opt_in'] );
 
 		// Kinds of file inside the context, each on unless switched off.
 		foreach ( (array) $context['kinds'] as $kind => $info ) {
@@ -116,6 +132,7 @@ final class Contexts {
 		foreach ( array_keys( self::$contexts ) as $key ) {
 			$context = self::get( $key );
 			if ( $internal || empty( $context['internal'] ) ) {
+				unset( $context['can_access'] ); // Code, not data for a screen.
 				$out[] = $context;
 			}
 		}

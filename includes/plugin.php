@@ -49,6 +49,7 @@ final class Plugin {
 		BackupController::init();
 		MediaHooks::init();
 		PrivateDelivery::init();
+		\GemOffload\Media\OldAddress::init();
 		RestController::init();
 
 		// Before the reconcile below, so nothing moves into a public bucket.

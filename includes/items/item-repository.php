@@ -226,7 +226,7 @@ final class ItemRepository {
 	 */
 	public static function where_local_removed( int $limit = 20, int $after_id = 0 ): array {
 		global $wpdb;
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM %i WHERE local_state = 'removed' AND source_type = 'attachment' AND status = %s AND id > %d ORDER BY id ASC LIMIT %d", self::table(), Item::SYNCED, $after_id, $limit ) );
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM %i WHERE local_state = 'removed' AND status = %s AND id > %d ORDER BY id ASC LIMIT %d", self::table(), Item::SYNCED, $after_id, $limit ) );
 		return array_map( [ Item::class, 'from_row' ], (array) $rows );
 	}
 
