@@ -2,7 +2,11 @@
 namespace GemOffload\Integrations;
 
 use GemOffload\Contexts;
+use GemOffload\Items\Fingerprint;
+use GemOffload\Items\Item;
 use GemOffload\Items\ItemRepository;
+use GemOffload\Items\LocalCopy;
+use GemOffload\Keys;
 use GemOffload\Manager;
 use GemOffload\Media\UrlRewriter;
 use GemOffload\Ref;
@@ -32,6 +36,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class StoreEngine extends Integration {
 
 	const KEY      = 'storeengine.downloads';
+	const RELEASES = 'storeengine.releases';
+	const BACKUPS  = 'storeengine.backups';
+
+	/** Query argument of StoreEngine Pro's signed reward download link. */
+	const REWARD_QUERY = 'storeengine_reward_file';
 	const META_KEY = '_storeengine_product_downloadable_files';
 
 	/** Download name StoreEngine settled on for the current request. */
@@ -59,6 +68,26 @@ final class StoreEngine extends Integration {
 				'label'       => __( 'Downloads stored elsewhere on this server', 'gemoffload' ),
 				'description' => __( 'Files outside the media library, such as storeengine_uploads. Copied to the private bucket; the server keeps its copy.', 'gemoffload' ),
 			],
+			'releases'        => [
+				'label'       => __( 'Licensed release files', 'gemoffload' ),
+				'description' => __( 'Plugin and theme packages for licence updates. Copied to the private bucket and downloaded from there; the server keeps its copy.', 'gemoffload' ),
+				'opt_in'      => true,
+			],
+			'reward_files'    => [
+				'label'       => __( 'Crowdfunding reward files', 'gemoffload' ),
+				'description' => __( 'Digital rewards. Made private and handed out through the backer\'s reward link.', 'gemoffload' ),
+				'opt_in'      => true,
+			],
+			'return_photos'   => [
+				'label'       => __( 'Return photos', 'gemoffload' ),
+				'description' => __( 'Photos and videos customers send with a return. Opened only by that customer and store staff.', 'gemoffload' ),
+				'opt_in'      => true,
+			],
+			'data_backups'    => [
+				'label'       => __( 'Store data backups', 'gemoffload' ),
+				'description' => __( 'StoreEngine\'s own backup archives. Copied to the private bucket once a day.', 'gemoffload' ),
+				'opt_in'      => true,
+			],
 		];
 	}
 
@@ -72,6 +101,22 @@ final class StoreEngine extends Integration {
 			'locked'      => [ 'visibility' ],
 			'kinds'       => $this->kinds(),
 		] );
+
+		// Switched by the sub-switches of the context above.
+		foreach ( [ self::RELEASES => __( 'StoreEngine release files', 'gemoffload' ), self::BACKUPS => __( 'StoreEngine data backups', 'gemoffload' ) ] as $key => $label ) {
+			Contexts::register( $key, [
+				'label'      => $label,
+				'visibility' => 'private',
+				'path'       => 'private/{context}/{uuid}/{filename}',
+				'source'     => 'StoreEngine',
+				'locked'     => [ 'visibility' ],
+				'internal'   => true,
+			] );
+		}
+	}
+
+	public function contexts(): array {
+		return [ self::KEY, self::RELEASES, self::BACKUPS ];
 	}
 
 	public function hooks(): void {
@@ -83,6 +128,50 @@ final class StoreEngine extends Integration {
 
 		add_filter( 'storeengine/downloads/attachment_filename', [ $this, 'remember_filename' ], 99, 1 );
 		add_filter( 'storeengine/downloads/file_download_method', [ $this, 'send_from_cloud' ], 99, 3 );
+
+		// Return photos: tied to a return by this meta, or by the shipping proof.
+		add_action( 'added_post_meta', [ $this, 'on_return_meta' ], 10, 3 );
+		add_action( 'updated_post_meta', [ $this, 'on_return_meta' ], 10, 3 );
+		add_action( 'storeengine/return/shipped_by_customer', [ $this, 'on_return_shipped' ], 10, 2 );
+
+		// Reward files: StoreEngine fires nothing when a tier is saved.
+		add_filter( 'rest_request_after_callbacks', [ $this, 'after_rest' ], 10, 3 );
+		add_filter( 'get_attached_file', [ $this, 'reward_file' ], 100, 2 );
+	}
+
+	public function on_return_meta( $meta_id, $object_id, $meta_key ): void {
+		if ( '_storeengine_return_id' === $meta_key ) {
+			$this->protect( [ (int) $object_id ] );
+		}
+	}
+
+	public function on_return_shipped( $return_id, $data = [] ): void {
+		$this->protect( (array) ( $data['proof_attachment_ids'] ?? [] ) );
+	}
+
+	public function after_rest( $response, $handler, $request ) {
+		if ( $request instanceof \WP_REST_Request && 'GET' !== $request->get_method() && false !== strpos( $request->get_route(), 'storeengine' ) && preg_match( '#reward|campaign#', $request->get_route() ) && $this->kind_on( 'reward_files' ) ) {
+			$this->protect( $this->reward_ids() );
+		}
+		return $response;
+	}
+
+	/**
+	 * A reward link checks the file on disk before sending it. When the local
+	 * copy was removed, hand it a temporary one outside uploads; the download
+	 * itself is then redirected to the cloud (see send_from_cloud()).
+	 *
+	 * @param string $file
+	 * @param int    $attachment_id
+	 * @return string
+	 */
+	public function reward_file( $file, $attachment_id ) {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- StoreEngine verifies the link's signature.
+		if ( empty( $_GET[ self::REWARD_QUERY ] ) || ! $file || file_exists( $file ) ) {
+			return $file;
+		}
+		$copy = Manager::local_copy( Ref::attachment( (int) $attachment_id ) );
+		return is_wp_error( $copy ) ? $file : $copy;
 	}
 
 	// ── Saving products ─────────────────────────────────────────────────────
@@ -185,7 +274,19 @@ final class StoreEngine extends Integration {
 			return $method;
 		}
 
-		$file          = (string) $file_path;
+		$file = (string) $file_path;
+
+		if ( $this->is_release( $file ) ) {
+			$item = $this->kind_on( 'releases' ) ? $this->mirror( self::RELEASES, $file ) : null;
+			return $this->redirect_to( $item, $method, (int) $product_id );
+		}
+
+		// The temporary copy made for a reward link: send the stored object.
+		$temporary = LocalCopy::item_for_path( $file );
+		if ( $temporary ) {
+			return $this->redirect_to( $temporary, $method, (int) $product_id );
+		}
+
 		$attachment_id = UrlRewriter::attachment_for_url( $file );
 
 		if ( $attachment_id ) {
@@ -199,6 +300,14 @@ final class StoreEngine extends Integration {
 			}
 		}
 
+		return $this->redirect_to( $item, $method, (int) $product_id );
+	}
+
+	/**
+	 * Redirect to a signed link and stop, or return $method so StoreEngine
+	 * serves the file from disk.
+	 */
+	private function redirect_to( $item, $method, int $product_id ) {
 		if ( ! $item || ! $item->is_synced() ) {
 			return $method;
 		}
@@ -228,46 +337,168 @@ final class StoreEngine extends Integration {
 	// ── Integration ─────────────────────────────────────────────────────────
 
 	public function uses( int $attachment_id, bool $all_kinds = false ): array {
-		if ( ! $this->kind_on( 'media_downloads', $all_kinds ) ) {
-			return [];
-		}
 		$reasons = [];
-		foreach ( $this->products_using( $attachment_id ) as $product_id => $name ) {
-			/* translators: 1: file name, 2: product name */
-			$reasons[] = sprintf( __( 'Download "%1$s" of product "%2$s"', 'gemoffload' ), $name, get_the_title( $product_id ) );
+		if ( $this->kind_on( 'media_downloads', $all_kinds ) ) {
+			foreach ( $this->products_using( $attachment_id ) as $product_id => $name ) {
+				/* translators: 1: file name, 2: product name */
+				$reasons[] = sprintf( __( 'Download "%1$s" of product "%2$s"', 'gemoffload' ), $name, get_the_title( $product_id ) );
+			}
+		}
+		if ( $this->kind_on( 'reward_files', $all_kinds ) && in_array( $attachment_id, $this->reward_ids(), true ) ) {
+			$reasons[] = __( 'Crowdfunding reward file', 'gemoffload' );
+		}
+		if ( $this->kind_on( 'return_photos', $all_kinds ) ) {
+			foreach ( $this->returns_with( $attachment_id ) as $return ) {
+				/* translators: %d: return number */
+				$reasons[] = sprintf( __( 'Photo of return #%d', 'gemoffload' ), (int) $return->id );
+			}
 		}
 		return $reasons;
 	}
 
 	/**
-	 * Files are only handed out through StoreEngine's checked download link,
-	 * which goes straight to a signed URL. The plain private link opens them
-	 * for nobody but editors and admins.
+	 * Downloads and rewards are only handed out through StoreEngine's checked
+	 * links, which go straight to a signed URL, so the plain private link opens
+	 * them for editors and admins alone. A return photo also opens for the
+	 * customer who sent it and for staff who handle orders.
 	 */
 	public function grants( int $attachment_id ): bool {
+		$user = get_current_user_id();
+		if ( ! $user ) {
+			return false;
+		}
+		foreach ( $this->returns_with( $attachment_id ) as $return ) {
+			// phpcs:ignore WordPress.WP.Capabilities.Unknown -- StoreEngine's capabilities.
+			if ( (int) $return->customer_id === $user || current_user_can( 'manage_storeengine_shop_manager' ) || current_user_can( 'edit_storeengine_orders' ) ) {
+				return true;
+			}
+		}
 		return false;
 	}
 
 	public function all_attachment_ids(): array {
-		if ( ! $this->kind_on( 'media_downloads' ) ) {
-			return [];
-		}
 		$ids = [];
-		foreach ( $this->all_products() as $product_id => $files ) {
-			foreach ( $files as $entry ) {
-				$id = UrlRewriter::attachment_for_url( (string) ( $entry['file'] ?? '' ) );
-				if ( $id ) {
-					$ids[] = $id;
+		if ( $this->kind_on( 'media_downloads' ) ) {
+			foreach ( $this->all_products() as $files ) {
+				foreach ( $files as $entry ) {
+					$ids[] = UrlRewriter::attachment_for_url( (string) ( $entry['file'] ?? '' ) );
 				}
 			}
 		}
-		return array_values( array_unique( $ids ) );
+		if ( $this->kind_on( 'reward_files' ) ) {
+			$ids = array_merge( $ids, $this->reward_ids() );
+		}
+		if ( $this->kind_on( 'return_photos' ) ) {
+			foreach ( [ 'request_attachment_ids', 'proof_attachment_ids' ] as $column ) {
+				foreach ( $this->column( 'storeengine_returns', $column ) as $list ) {
+					$ids = array_merge( $ids, array_map( 'intval', explode( ',', $list ) ) );
+				}
+			}
+		}
+		return array_values( array_unique( array_filter( $ids ) ) );
 	}
 
 	public function reconcile_own_files(): void {
 		foreach ( array_keys( $this->all_products() ) as $product_id ) {
 			$this->sync_product( (int) $product_id );
 		}
+		if ( ! $this->enabled() ) {
+			return;
+		}
+		$uploads = wp_get_upload_dir()['basedir'];
+		if ( $this->kind_on( 'releases' ) ) {
+			$this->mirror_folders( self::RELEASES, [ $uploads . '/storeengine_uploads/versioned-files', $uploads . '/storeengine-free-versions' ], '/\\.zip$/i' );
+		}
+		if ( $this->kind_on( 'data_backups' ) ) {
+			$this->mirror_folders( self::BACKUPS, [ $uploads . '/storeengine_uploads/backups' ], '/^storeengine-(backup|prerestore)[a-z0-9-]*\\.zip$/i' );
+		}
+	}
+
+	private function is_release( string $file ): bool {
+		$path = wp_normalize_path( $file );
+		return false === strpos( $path, '..' ) && (bool) preg_match( '#/(storeengine_uploads/versioned-files|storeengine-free-versions)/#', $path ) && 0 === strpos( $path, wp_normalize_path( wp_get_upload_dir()['basedir'] ) . '/' );
+	}
+
+	/** Keep a cloud copy of one file that also stays on the server. */
+	private function mirror( string $context, string $path ) {
+		if ( ! is_file( $path ) ) {
+			return null;
+		}
+		$id   = (int) sprintf( '%u', crc32( Keys::relative_to_uploads( $path ) ) );
+		$item = ItemRepository::find_variant( $context, $id );
+		if ( $item && $item->is_synced() && ! Fingerprint::changed( $item ) ) {
+			return $item;
+		}
+		if ( ! $item || ! in_array( $item->status, [ Item::PENDING, Item::UPLOADING ], true ) ) {
+			Manager::upload( $path, Ref::of( $context, $id ) );
+		}
+		return null;
+	}
+
+	/**
+	 * Copy up every matching file, and delete cloud copies of files that are
+	 * gone from the server.
+	 *
+	 * @param string[] $folders
+	 */
+	private function mirror_folders( string $context, array $folders, string $pattern ): void {
+		foreach ( $folders as $folder ) {
+			if ( ! is_dir( $folder ) ) {
+				continue;
+			}
+			foreach ( new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $folder, \FilesystemIterator::SKIP_DOTS ) ) as $file ) {
+				if ( $file->isFile() && preg_match( $pattern, $file->getFilename() ) ) {
+					$this->mirror( $context, wp_normalize_path( $file->getPathname() ) );
+				}
+			}
+		}
+		foreach ( ItemRepository::query( [ 'context' => $context, 'per_page' => 100 ] )['items'] as $item ) {
+			if ( ! file_exists( $item->local_path ) && 'present' === $item->local_state ) {
+				Manager::queue_delete_object( $item );
+			}
+		}
+	}
+
+	/**
+	 * @return int[] Attachments offered by any reward tier.
+	 */
+	private function reward_ids(): array {
+		$ids = [];
+		foreach ( $this->column( 'storeengine_donation_rewards', 'download_ids' ) as $json ) {
+			$ids = array_merge( $ids, array_map( 'intval', (array) json_decode( $json, true ) ) );
+		}
+		return array_values( array_unique( array_filter( $ids ) ) );
+	}
+
+	/**
+	 * @return object[] Returns that carry this attachment.
+	 */
+	private function returns_with( int $attachment_id ): array {
+		global $wpdb;
+		$table = $wpdb->prefix . 'storeengine_returns';
+		if ( ! $this->table_exists( $table ) ) {
+			return [];
+		}
+		return (array) $wpdb->get_results( $wpdb->prepare(
+			'SELECT id, customer_id FROM %i WHERE FIND_IN_SET(%d, request_attachment_ids) OR FIND_IN_SET(%d, proof_attachment_ids)',
+			$table,
+			$attachment_id,
+			$attachment_id
+		) );
+	}
+
+	private function column( string $name, string $column ): array {
+		global $wpdb;
+		$table = $wpdb->prefix . $name;
+		if ( ! $this->table_exists( $table ) ) {
+			return [];
+		}
+		return array_filter( (array) $wpdb->get_col( $wpdb->prepare( 'SELECT %i FROM %i', $column, $table ) ) );
+	}
+
+	private function table_exists( string $table ): bool {
+		global $wpdb;
+		return $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table;
 	}
 
 	// ── Lookups ─────────────────────────────────────────────────────────────

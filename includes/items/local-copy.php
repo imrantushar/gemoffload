@@ -56,6 +56,19 @@ final class LocalCopy {
 	}
 
 	/**
+	 * The stored object a temporary copy was made from, or null for any other
+	 * path.
+	 */
+	public static function item_for_path( string $path ): ?Item {
+		$folder = wp_normalize_path( self::folder() );
+		$path   = wp_normalize_path( $path );
+		if ( 0 !== strpos( $path, $folder ) || ! preg_match( '#^(\d+)-[a-f0-9]{12}/[^/]+$#', substr( $path, strlen( $folder ) ), $m ) ) {
+			return null;
+		}
+		return ItemRepository::find( (int) $m[1] );
+	}
+
+	/**
 	 * The temporary folder, created on first use.
 	 */
 	public static function folder(): string {

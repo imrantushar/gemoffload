@@ -101,7 +101,8 @@ final class Contexts {
 
 		// Kinds of file inside the context, each on unless switched off.
 		foreach ( (array) $context['kinds'] as $kind => $info ) {
-			$context['kinds'][ $kind ]['enabled'] = ! isset( $overrides['kinds'][ $kind ] ) || (bool) $overrides['kinds'][ $kind ];
+			// A kind added to a product that was already protected can start off.
+			$context['kinds'][ $kind ]['enabled'] = isset( $overrides['kinds'][ $kind ] ) ? (bool) $overrides['kinds'][ $kind ] : empty( $info['opt_in'] );
 		}
 		if ( isset( $overrides['visibility'] ) && ! in_array( 'visibility', $context['locked'], true ) ) {
 			$context['visibility'] = 'private' === $overrides['visibility'] ? 'private' : 'public';
