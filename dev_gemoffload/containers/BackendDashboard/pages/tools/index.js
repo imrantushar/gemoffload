@@ -246,7 +246,7 @@ export default function Tools() {
 
 				<Section
 					title={ __( 'Developer API', 'gemoffload' ) }
-					description={ __( 'Academy LMS, StoreEngine, ZenCommunity or any plugin registers a context, hands files over, and asks for URLs. Every call falls back to local behaviour when storage is off.', 'gemoffload' ) }
+					description={ __( 'Academy LMS, StoreEngine, TruePlayer or any plugin registers a context, hands files over, and asks for URLs. Every call falls back to local behaviour when storage is off.', 'gemoffload' ) }
 					actions={ <Code2 size={ 18 } className="text-[var(--gemoffload-text-muted)]" /> }
 				>
 					<CodeBlock title="PHP" code={ API_SNIPPET } />

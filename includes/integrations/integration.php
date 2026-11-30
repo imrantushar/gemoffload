@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * The product's own data is the source of truth: an integration answers
  * "which of its records use this attachment?" and "may this user open it?",
  * and never stores a copy of that answer. Each integration is one context
- * on Settings → Contexts, so an admin can switch it off.
+ * on Settings → Plugins, so an admin can switch it off.
  */
 abstract class Integration {
 
@@ -36,7 +36,7 @@ abstract class Integration {
 
 	/**
 	 * The kinds of file the product keeps private, each with its own switch
-	 * on Settings → Contexts.
+	 * on Settings → Plugins.
 	 *
 	 * @return array<string,array{label:string,description:string}>
 	 */
@@ -82,7 +82,7 @@ abstract class Integration {
 	public function reconcile_own_files(): void {}
 
 	/**
-	 * Switched on in Settings → Contexts, and a private bucket is set up.
+	 * Switched on in Settings → Plugins, and a private bucket is set up.
 	 * Without one, "private" files would land in the public bucket, so the
 	 * product's files are left exactly as they are until one is added.
 	 */

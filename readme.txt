@@ -32,7 +32,7 @@ GemOffload moves your WordPress media library and protected files to cloud objec
 * Private files are never public: signed links expire within minutes (at least 4 hours for video and audio, so a long lesson keeps playing)
 
 = Academy LMS =
-Detected automatically; can be switched off under Settings → Contexts. Self-hosted lesson videos and their subtitles, lesson attachments, assignment files and student submissions go to the private bucket. They open for anyone Academy lets into the lesson or assignment (enrolled, instructor, public course, preview lesson); submissions for the student and the course instructors. Course thumbnails and other images stay public.
+Detected automatically; can be switched off under Settings → Plugins. Self-hosted lesson videos and their subtitles, lesson attachments, assignment files and student submissions go to the private bucket. They open for anyone Academy lets into the lesson or assignment (enrolled, instructor, public course, preview lesson); submissions for the student and the course instructors. Course thumbnails and other images stay public.
 
 = StoreEngine =
 Detected automatically. Downloadable product files go to the private bucket. StoreEngine's download link still checks the order, permission, expiry and login, then sends the buyer to a signed link instead of reading the file from disk. A daily check (also `wp gemoffload reconcile`) keeps every product file in the right bucket.

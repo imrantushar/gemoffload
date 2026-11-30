@@ -11,7 +11,7 @@ import { useThemeMode } from '@GOSUtils/theme';
 import ConnectionTab from './ConnectionTab';
 import MediaTab from './MediaTab';
 import SecurityTab from './SecurityTab';
-import ContextsTab from './ContextsTab';
+import ProductsTab from './ProductsTab';
 import BackupsTab from './backups';
 import { ChoiceCard, SectionTitle } from './common';
 
@@ -19,7 +19,7 @@ const TABS = [
 	{ key: 'connection', label: __( 'Connection', 'gemoffload' ), icon: Cloud },
 	{ key: 'media', label: __( 'Media library', 'gemoffload' ), icon: Image },
 	{ key: 'security', label: __( 'Security', 'gemoffload' ), icon: ShieldCheck },
-	{ key: 'contexts', label: __( 'Contexts', 'gemoffload' ), icon: Layers },
+	{ key: 'contexts', label: __( 'Plugins', 'gemoffload' ), icon: Layers },
 	{ key: 'backups', label: __( 'Backups', 'gemoffload' ), icon: DatabaseBackup },
 	{ key: 'appearance', label: __( 'Appearance', 'gemoffload' ), icon: Palette },
 ];
@@ -202,7 +202,7 @@ export default function Settings() {
 						{ activeTab === 'connection' && <ConnectionTab { ...tabProps } /> }
 						{ activeTab === 'media' && <MediaTab { ...tabProps } /> }
 						{ activeTab === 'security' && <SecurityTab { ...tabProps } /> }
-						{ activeTab === 'contexts' && <ContextsTab { ...tabProps } /> }
+						{ activeTab === 'contexts' && <ProductsTab { ...tabProps } /> }
 					{ activeTab === 'backups' && <BackupsTab { ...tabProps } /> }
 						{ activeTab === 'appearance' && <AppearanceTab { ...tabProps } /> }
 					</div>

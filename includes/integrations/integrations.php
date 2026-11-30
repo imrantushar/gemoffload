@@ -41,7 +41,7 @@ final class Integrations {
 	}
 
 	/**
-	 * Detected and switched on in Settings → Contexts.
+	 * Detected and switched on in Settings → Plugins.
 	 *
 	 * @return Integration[]
 	 */

@@ -8,8 +8,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * A context is a kind of file a plugin stores: the media library, paid
  * downloads, course materials, chat attachments. It sets the default bucket
- * (public or private) and the object key layout. The admin can switch a
- * context off, or change its visibility, in Settings → Contexts.
+ * (public or private) and the object key layout. The admin can switch it off
+ * on Settings → Plugins, where contexts are grouped by product.
  */
 final class Contexts {
 
