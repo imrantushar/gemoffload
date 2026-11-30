@@ -311,7 +311,7 @@ final class RestController {
 				'type'    => 'warning',
 				'message' => sprintf(
 					/* translators: %s: product names */
-					__( 'Add a private bucket to protect %s files. Until then they stay where they are: course videos, lesson attachments and paid downloads are not moved into the public bucket.', 'gemoffload' ),
+					__( 'Add a private bucket to protect %s files. Until then they stay where they are and are not moved into the public bucket.', 'gemoffload' ),
 					Integrations::labels( $waiting )
 				),
 			];
@@ -322,7 +322,7 @@ final class RestController {
 				'type'    => 'info',
 				'message' => sprintf(
 					/* translators: %s: product names */
-					__( 'Protecting files for %s: course and download files go to the private bucket and open only after the product\'s own access check.', 'gemoffload' ),
+					__( 'Protecting files for %s: they go to the private bucket and open only after an access check.', 'gemoffload' ),
 					Integrations::labels( $active )
 				),
 			];

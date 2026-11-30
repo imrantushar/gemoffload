@@ -29,7 +29,7 @@ final class Integrations {
 		 *
 		 * @param Integration[] $integrations
 		 */
-		$candidates = (array) apply_filters( 'gemoffload/integrations', [ new Academy(), new StoreEngine(), new TruePlayer() ] );
+		$candidates = (array) apply_filters( 'gemoffload/integrations', [ new Academy(), new StoreEngine(), new TruePlayer(), new QuizPress(), new GemBoards(), new ABlocks(), new ZaplaneInbox(), new ZaplaneExports() ] );
 
 		foreach ( $candidates as $integration ) {
 			if ( $integration instanceof Integration && $integration->detected() ) {
