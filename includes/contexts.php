@@ -80,6 +80,13 @@ final class Contexts {
 		self::$contexts[ $key ]['key'] = $key;
 	}
 
+	/** Give a registered context sub-switches. */
+	public static function add_kinds( string $key, array $kinds ): void {
+		if ( isset( self::$contexts[ $key ] ) ) {
+			self::$contexts[ $key ]['kinds'] = $kinds;
+		}
+	}
+
 	public static function exists( string $key ): bool {
 		return isset( self::$contexts[ $key ] );
 	}

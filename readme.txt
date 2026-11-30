@@ -40,6 +40,17 @@ Detected automatically. Downloadable product files go to the private bucket. Sto
 = TruePlayer =
 Detected automatically. Self-hosted videos, audio, posters and captions play from the cloud. A video set to "Private" in TruePlayer has its file and captions moved to the private bucket, and opens only for viewers TruePlayer lets play it, so a copied link doesn't work for anyone else.
 
+= ZenCommunity =
+Off until switched on. Files in private and secret groups, messages and support tickets go to the private bucket and open only for people ZenCommunity lets see them. Avatars, covers, public posts and live chat files stay on your server.
+
+= StoreEngine release, reward, return and backup files =
+Four further switches under StoreEngine, off until switched on.
+
+= QuizPress, GemBoards, aBlocks and Zaplane =
+Detected automatically and off until switched on under Settings → Plugins. QuizPress answer files open for the student, the quiz author and editors. GemBoards task attachments open for administrators and project members. aBlocks Pro form uploads open for administrators. Zaplane inbox attachments keep working for whoever has their link.
+
+For files these plugins keep outside the media library, the server copy is removed only if your web server passes a missing file's old address to WordPress, which GemOffload tests first. Use "Bring files back" before deactivating GemOffload.
+
 = Backups =
 * What: database, plugins, themes, uploads (including media removed from the server), other wp-content files, and optionally WordPress core and wp-config.php
 * Where, one or several at once: this server, the GemOffload private bucket, any S3-compatible service (Amazon S3, Cloudflare R2, Backblaze B2, Wasabi, DigitalOcean Spaces, Google Cloud Storage, MinIO), Google Drive, Dropbox, OneDrive, SFTP, FTPS, FTP and WebDAV
