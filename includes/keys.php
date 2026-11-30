@@ -33,6 +33,14 @@ final class Keys {
 		$key = strtr( $template, $replacements );
 		$key = preg_replace( '#/+#', '/', $key );
 
+		// Changed content under a template without {uuid}: a folder named after
+		// the content keeps the new object apart from the old one.
+		$revision = (string) preg_replace( '/[^a-f0-9]/', '', (string) ( $vars['revision'] ?? '' ) );
+		if ( '' !== $revision ) {
+			$cut = strrpos( $key, '/' );
+			$key = false === $cut ? $revision . '/' . $key : substr( $key, 0, $cut ) . '/' . $revision . substr( $key, $cut );
+		}
+
 		/**
 		 * Filters an object key before it is stored.
 		 *
@@ -40,6 +48,14 @@ final class Keys {
 		 * @param array  $vars Template variables (context, id, filename, file).
 		 */
 		return ltrim( (string) apply_filters( 'gemoffload/object_key', $key, $vars ), '/' );
+	}
+
+	/**
+	 * The revision for a changed file: part of its checksum, or '' when the
+	 * template already gets a fresh {uuid}.
+	 */
+	public static function revision( string $template, string $path ): string {
+		return false === strpos( $template, '{uuid}' ) ? substr( (string) md5_file( $path ), 0, 10 ) : '';
 	}
 
 	/**

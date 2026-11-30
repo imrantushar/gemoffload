@@ -3,6 +3,7 @@ namespace GemOffload\Media;
 
 use GemOffload\Contexts;
 use GemOffload\Integrations\Integrations;
+use GemOffload\Items\Fingerprint;
 use GemOffload\Items\Item;
 use GemOffload\Items\ItemRepository;
 use GemOffload\Jobs\DownloadBackJob;
@@ -112,16 +113,21 @@ final class MediaHooks {
 
 		foreach ( $variants as $variant => $relative ) {
 			$path = $basedir . $relative;
-			$key  = Keys::build( $context['path'], [
+			$item = $existing[ $variant ] ?? null;
+
+			// Rewritten under the same name since the upload.
+			$changed  = $item && $item->is_synced() && $item->local_path === $path && Fingerprint::changed( $item );
+			$own_uuid = $changed ? str_replace( '-', '', wp_generate_uuid4() ) : (string) ( $item->meta['uuid'] ?? $uuid );
+			$revision = $changed ? Keys::revision( $context['path'], $path ) : (string) ( $item->meta['revision'] ?? '' );
+			$key      = Keys::build( $context['path'], [
 				'context'  => 'media',
 				'id'       => $attachment_id,
 				'filename' => wp_basename( $relative ),
 				'file'     => $relative,
-				'uuid'     => $uuid,
+				'uuid'     => $own_uuid,
 				'time'     => $time ? $time : time(),
+				'revision' => $revision,
 			] );
-
-			$item = $existing[ $variant ] ?? null;
 
 			if ( $item && $item->object_key === $key && $item->bucket === $bucket ) {
 				if ( $item->local_path !== $path ) {
@@ -165,7 +171,8 @@ final class MediaHooks {
 				'meta'        => [
 					'context'  => $context_key,
 					'filename' => wp_basename( $relative ),
-					'uuid'     => $uuid,
+					'uuid'     => $own_uuid,
+					'revision' => $revision,
 				],
 			] );
 

@@ -2,6 +2,7 @@
 namespace GemOffload;
 
 use GemOffload\Http\StorageException;
+use GemOffload\Items\Fingerprint;
 use GemOffload\Items\Item;
 use GemOffload\Items\ItemRepository;
 use GemOffload\Jobs\Queue;
@@ -77,7 +78,18 @@ final class Manager {
 		if ( ! $context['enabled'] ) {
 			return new WP_Error( 'gemoffload_context_disabled', __( 'This kind of file is switched off in the storage settings.', 'gemoffload' ) );
 		}
+		$variant    = $opts['variant'] ?? 'original';
+		$visibility = 'private' === ( $opts['visibility'] ?? $context['visibility'] ) ? 'private' : 'public';
+		$existing   = ItemRepository::find_variant( $ref->context, $ref->id, $variant );
+
+		if ( 'private' === $visibility && ! Settings::has_private_bucket() ) {
+			return new WP_Error( 'gemoffload_no_private_bucket', __( 'Private files need a private bucket that is not publicly readable. Add one under Settings → Connection.', 'gemoffload' ) );
+		}
 		if ( ! is_readable( $path ) ) {
+			// Already stored, and the local copy was removed on purpose.
+			if ( $existing && $existing->local_path === $path && $existing->is_synced() && 'removed' === $existing->local_state && $existing->visibility === $visibility ) {
+				return $existing;
+			}
 			return new WP_Error( 'gemoffload_missing_file', __( 'The file to upload does not exist.', 'gemoffload' ) );
 		}
 
@@ -86,19 +98,19 @@ final class Manager {
 			return new WP_Error( 'gemoffload_too_large', __( 'The file is larger than this context allows.', 'gemoffload' ) );
 		}
 
-		$variant    = $opts['variant'] ?? 'original';
-		$visibility = $opts['visibility'] ?? $context['visibility'];
-		$filename   = $opts['filename'] ?? wp_basename( $path );
-		$existing   = ItemRepository::find_variant( $ref->context, $ref->id, $variant );
+		$filename = $opts['filename'] ?? wp_basename( $path );
+		$changed  = $existing && $existing->is_synced() && ( $existing->local_path !== $path || Fingerprint::changed( $existing ) );
 
 		// Re-uploading the same file to the same place is a no-op.
-		if ( $existing && $existing->local_path === $path && $existing->is_synced() && $existing->size_bytes === $size ) {
+		if ( $existing && ! $changed && $existing->is_synced() && $existing->visibility === $visibility ) {
 			return $existing;
 		}
 
-		// Reuse the random segment, so re-uploading the same file replaces its
-		// object instead of leaving the old one behind.
-		$uuid = $existing->meta['uuid'] ?? str_replace( '-', '', wp_generate_uuid4() );
+		// An unfinished upload keeps its random segment, so a retry reuses the
+		// same object. Changed content gets a new key: a stored object is never
+		// overwritten, so no cache can serve the old bytes under the new name.
+		$uuid     = ! $changed && isset( $existing->meta['uuid'] ) ? $existing->meta['uuid'] : str_replace( '-', '', wp_generate_uuid4() );
+		$revision = $changed ? Keys::revision( $context['path'], $path ) : (string) ( $existing->meta['revision'] ?? '' );
 
 		$key = Keys::build( $context['path'], [
 			'context'  => $ref->context,
@@ -106,6 +118,7 @@ final class Manager {
 			'filename' => $filename,
 			'file'     => Keys::relative_to_uploads( $path ) ?: $filename,
 			'uuid'     => $uuid,
+			'revision' => $revision,
 		] );
 
 		// A row that was ever sent to the bucket may have left an object there.
@@ -132,6 +145,7 @@ final class Manager {
 				'context'  => $ref->context,
 				'filename' => $filename,
 				'uuid'     => $uuid,
+				'revision' => $revision,
 			],
 		] );
 

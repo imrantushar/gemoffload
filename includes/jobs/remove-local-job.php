@@ -1,8 +1,14 @@
 <?php
 namespace GemOffload\Jobs;
 
+use GemOffload\Contexts;
+use GemOffload\Items\Fingerprint;
 use GemOffload\Items\Item;
 use GemOffload\Items\ItemRepository;
+use GemOffload\Manager;
+use GemOffload\Media\MediaHooks;
+use GemOffload\Media\OldAddress;
+use GemOffload\Ref;
 use GemOffload\Settings;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -37,21 +43,35 @@ final class RemoveLocalJob {
 			}
 		}
 
-		foreach ( self::removable( $items, $level ) as $item ) {
-			if ( 'removed' === $item->local_state ) {
-				continue;
+		$removable = self::removable( $items, $level );
+
+		// A file rewritten since its upload is the only copy of that content:
+		// upload it first. The finished upload brings this job back.
+		foreach ( $removable as $item ) {
+			if ( Fingerprint::changed( $item ) ) {
+				MediaHooks::sync_attachment( $attachment_id );
+				return;
 			}
-			if ( '' !== $item->local_path && file_exists( $item->local_path ) ) {
-				wp_delete_file( $item->local_path );
+		}
+
+		foreach ( $removable as $item ) {
+			if ( 'removed' !== $item->local_state ) {
+				self::remove( $item );
 			}
-			if ( ! file_exists( $item->local_path ) ) {
-				$meta = $item->meta;
-				unset( $meta['restored_at'] );
-				ItemRepository::update( $item->id, [
-					'local_state' => 'removed',
-					'meta'        => $meta,
-				] );
-			}
+		}
+	}
+
+	private static function remove( Item $item ): void {
+		if ( '' !== $item->local_path && file_exists( $item->local_path ) ) {
+			wp_delete_file( $item->local_path );
+		}
+		if ( ! file_exists( $item->local_path ) ) {
+			$meta = $item->meta;
+			unset( $meta['restored_at'] );
+			ItemRepository::update( $item->id, [
+				'local_state' => 'removed',
+				'meta'        => $meta,
+			] );
 		}
 	}
 
