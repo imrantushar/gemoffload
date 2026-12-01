@@ -18,6 +18,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * StoreEngine: downloadable product files are private.
  *
+ * Files attached to a membership plan are made private the same way and open
+ * for the plan's members.
+ *
  * A product's downloadable files go to the private bucket: media library
  * files are moved there, files kept outside the media library (for example
  * in storeengine_uploads) are copied there and also stay on the server.
@@ -42,6 +45,9 @@ final class StoreEngine extends Integration {
 	/** Query argument of StoreEngine Pro's signed reward download link. */
 	const REWARD_QUERY = 'storeengine_reward_file';
 	const META_KEY = '_storeengine_product_downloadable_files';
+
+	/** Files attached to a membership plan (an access group). */
+	const PLAN_META = '_storeengine_membership_attachments';
 
 	/** Download name StoreEngine settled on for the current request. */
 	private string $filename = '';
@@ -83,6 +89,11 @@ final class StoreEngine extends Integration {
 				'description' => __( 'Photos and videos customers send with a return. Opened only by that customer and store staff.', 'gemoffload' ),
 				'opt_in'      => true,
 			],
+			'membership_files' => [
+				'label'       => __( 'Membership plan downloads', 'gemoffload' ),
+				'description' => __( 'Files attached to a membership plan. Made private and opened only by the plan\'s active members and administrators.', 'gemoffload' ),
+				'opt_in'      => true,
+			],
 			'data_backups'    => [
 				'label'       => __( 'Store data backups', 'gemoffload' ),
 				'description' => __( 'StoreEngine\'s own backup archives. Copied to the private bucket once a day.', 'gemoffload' ),
@@ -102,7 +113,7 @@ final class StoreEngine extends Integration {
 	public function register_context(): void {
 		Contexts::register( self::KEY, [
 			'label'       => __( 'StoreEngine downloadable files', 'gemoffload' ),
-			'description' => __( 'Files customers buy. Kept in the private bucket and handed out only through StoreEngine\'s download link, after it checks the order, then as a signed link that expires in minutes. Point-of-sale customer files, CSV imports and exports, settings transfers and invoice fonts stay on this server.', 'gemoffload' ),
+			'description' => __( 'Files customers buy, and the other private files switched on below. Kept in the private bucket. A purchased download is handed out only through StoreEngine\'s download link, after it checks the order, then as a signed link that expires in minutes. Point-of-sale customer files, CSV imports and exports, settings transfers and invoice fonts stay on this server.', 'gemoffload' ),
 			'visibility'  => 'private',
 			'path'        => 'private/storeengine/{id}/{uuid}/{filename}',
 			'source'      => 'StoreEngine',
@@ -207,6 +218,8 @@ final class StoreEngine extends Integration {
 	public function on_meta( $meta_ids, $object_id, $meta_key, $meta_value ): void {
 		if ( self::META_KEY === $meta_key ) {
 			$this->sync_product( (int) $object_id );
+		} elseif ( self::PLAN_META === $meta_key ) {
+			$this->protect( self::plan_file_ids( $meta_value ) );
 		}
 	}
 
@@ -355,6 +368,12 @@ final class StoreEngine extends Integration {
 		if ( $this->kind_on( 'reward_files', $all_kinds ) && in_array( $attachment_id, $this->reward_ids(), true ) ) {
 			$reasons[] = __( 'Crowdfunding reward file', 'gemoffload' );
 		}
+		if ( $this->kind_on( 'membership_files', $all_kinds ) ) {
+			foreach ( $this->plans_with( $attachment_id ) as $plan_id ) {
+				/* translators: %s: membership plan name */
+				$reasons[] = sprintf( __( 'Download of membership plan "%s"', 'gemoffload' ), get_the_title( $plan_id ) );
+			}
+		}
 		if ( $this->kind_on( 'return_photos', $all_kinds ) ) {
 			foreach ( $this->returns_with( $attachment_id ) as $return ) {
 				/* translators: %d: return number */
@@ -368,7 +387,8 @@ final class StoreEngine extends Integration {
 	 * Downloads and rewards are only handed out through StoreEngine's checked
 	 * links, which go straight to a signed URL, so the plain private link opens
 	 * them for editors and admins alone. A return photo also opens for the
-	 * customer who sent it and for staff who handle orders.
+	 * customer who sent it and for staff who handle orders, and a membership
+	 * plan's file for the members StoreEngine currently lets in.
 	 */
 	public function grants( int $attachment_id ): bool {
 		$user = get_current_user_id();
@@ -378,6 +398,11 @@ final class StoreEngine extends Integration {
 		foreach ( $this->returns_with( $attachment_id ) as $return ) {
 			// phpcs:ignore WordPress.WP.Capabilities.Unknown -- StoreEngine's capabilities.
 			if ( (int) $return->customer_id === $user || current_user_can( 'manage_storeengine_shop_manager' ) || current_user_can( 'edit_storeengine_orders' ) ) {
+				return true;
+			}
+		}
+		foreach ( $this->plans_with( $attachment_id ) as $plan_id ) {
+			if ( self::is_member( $user, $plan_id ) ) {
 				return true;
 			}
 		}
@@ -395,6 +420,11 @@ final class StoreEngine extends Integration {
 		}
 		if ( $this->kind_on( 'reward_files' ) ) {
 			$ids = array_merge( $ids, $this->reward_ids() );
+		}
+		if ( $this->kind_on( 'membership_files' ) ) {
+			foreach ( $this->all_plans() as $files ) {
+				$ids = array_merge( $ids, $files );
+			}
 		}
 		if ( $this->kind_on( 'return_photos' ) ) {
 			foreach ( [ 'request_attachment_ids', 'proof_attachment_ids' ] as $column ) {
@@ -487,6 +517,57 @@ final class StoreEngine extends Integration {
 			$ids = array_merge( $ids, array_map( 'intval', (array) json_decode( $json, true ) ) );
 		}
 		return array_values( array_unique( array_filter( $ids ) ) );
+	}
+
+	/**
+	 * Asked of StoreEngine each time, so an expired or cancelled member is
+	 * refused. Without its membership add-on, nobody is a member.
+	 */
+	private static function is_member( int $user_id, int $plan_id ): bool {
+		$access = '\StoreEngine\Addons\Membership\Access';
+		try {
+			return class_exists( $access ) && true === $access::user_has_group_access( $user_id, $plan_id );
+		} catch ( \Throwable $e ) {
+			return false;
+		}
+	}
+
+	/**
+	 * Attachment IDs in a plan's file list, which holds IDs or entries with one.
+	 *
+	 * @param mixed $files
+	 * @return int[]
+	 */
+	private static function plan_file_ids( $files ): array {
+		$ids = [];
+		foreach ( (array) maybe_unserialize( $files ) as $file ) {
+			$ids[] = is_array( $file ) ? (int) ( $file['id'] ?? 0 ) : (int) $file;
+		}
+		return array_values( array_filter( $ids ) );
+	}
+
+	/**
+	 * @return array<int,int[]> plan ID => attachment IDs
+	 */
+	private function all_plans(): array {
+		global $wpdb;
+		$out = [];
+		foreach ( (array) $wpdb->get_results( $wpdb->prepare( "SELECT post_id, meta_value FROM {$wpdb->postmeta} WHERE meta_key = %s", self::PLAN_META ) ) as $row ) {
+			$ids = self::plan_file_ids( $row->meta_value );
+			if ( $ids ) {
+				$out[ (int) $row->post_id ] = $ids;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * @return int[] Plans that offer this attachment.
+	 */
+	private function plans_with( int $attachment_id ): array {
+		return array_keys( array_filter( $this->all_plans(), function ( array $ids ) use ( $attachment_id ) {
+			return in_array( $attachment_id, $ids, true );
+		} ) );
 	}
 
 	/**
