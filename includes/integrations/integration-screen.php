@@ -58,10 +58,57 @@ final class IntegrationScreen {
 	public function register(): void {
 		add_action( 'admin_menu', [ $this, 'menu' ], 999 );
 		add_action( 'admin_post_' . $this->page(), [ $this, 'handle' ] );
+		add_action( 'admin_footer', [ $this, 'keep_in_menu' ] );
 	}
 
 	public function menu(): void {
 		add_submenu_page( $this->menu, __( 'Cloud storage', 'gemoffload' ), __( 'Cloud storage', 'gemoffload' ), 'manage_options', $this->page(), [ $this, 'render' ] );
+	}
+
+	/**
+	 * Some products redraw their sidebar menu in the browser from their own
+	 * list, which drops the link. Put it back whenever it goes missing.
+	 */
+	public function keep_in_menu(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		$args = wp_json_encode( [
+			'menu'  => 'toplevel_page_' . $this->menu,
+			'page'  => $this->page(),
+			'url'   => admin_url( 'admin.php?page=' . $this->page() ),
+			'label' => __( 'Cloud storage', 'gemoffload' ),
+		] );
+		wp_print_inline_script_tag( '( function ( o ) {
+	var top = document.getElementById( o.menu );
+	if ( ! top ) {
+		return;
+	}
+	function add() {
+		var found = top.querySelectorAll( "a[href$=\'page=" + o.page + "\']" );
+		var ours = top.querySelector( "li[data-gemoffload]" );
+		if ( found.length ) {
+			// The product shows the link itself after all: one is enough.
+			if ( ours && found.length > 1 ) {
+				ours.remove();
+			}
+			return;
+		}
+		// The menu\'s own list, not a fly-out nested inside one of its items.
+		var list = top.querySelector( ":scope > ul.wp-submenu" );
+		if ( ! list ) {
+			return;
+		}
+		var item = document.createElement( "li" ), link = document.createElement( "a" );
+		item.setAttribute( "data-gemoffload", "" );
+		link.href = o.url;
+		link.textContent = o.label;
+		item.appendChild( link );
+		list.appendChild( item );
+	}
+	add();
+	new MutationObserver( add ).observe( top, { childList: true, subtree: true } );
+}( ' . $args . ' ) );' );
 	}
 
 	public function handle(): void {

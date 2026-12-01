@@ -145,6 +145,13 @@ check( 'move: nothing to do the second time', 'done' === $media->move_state()['s
 ob_start(); $screen->render(); $html = ob_get_clean();
 check( 'screen: shows both products', false !== strpos( $html, 'Media product' ) && false !== strpos( $html, 'Folder product' ) && false !== strpos( $html, 'Move existing files' ) );
 
+ob_start(); $screen->keep_in_menu(); $script = ob_get_clean();
+check( 'menu: the link is kept in the sidebar', false !== strpos( $script, 'toplevel_page_test-product' ) && false !== strpos( $script, 'cloud-storage-test-product' ) && false !== strpos( $script, 'MutationObserver' ) );
+wp_set_current_user( 0 );
+ob_start(); $screen->keep_in_menu();
+check( 'menu: nothing for visitors', '' === ob_get_clean() );
+wp_set_current_user( 1 );
+
 $screen->save( [] );
 Integrations::schedule_pickup();
 check( 'pickup: unscheduled when off', false === as_next_scheduled_action( Integrations::PICKUP_HOOK, [], Queue::GROUP ) );
