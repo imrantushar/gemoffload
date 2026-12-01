@@ -2,6 +2,7 @@
 namespace GemOffload\Integrations;
 
 use GemOffload\Contexts;
+use GemOffload\Media\UrlRewriter;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -54,7 +55,7 @@ final class Academy extends Integration {
 		return [
 			'lesson_videos'      => [
 				'label'       => __( 'Lesson videos', 'gemoffload' ),
-				'description' => __( 'Self-hosted videos played in lessons. Links last at least 4 hours so a long lesson keeps playing.', 'gemoffload' ),
+				'description' => __( 'Self-hosted videos played in lessons, picked from the media library or given as an address on this site. Links last at least 4 hours so a long lesson keeps playing.', 'gemoffload' ),
 			],
 			'subtitles'          => [
 				'label'       => __( 'Video subtitles', 'gemoffload' ),
@@ -257,7 +258,7 @@ final class Academy extends Integration {
 		global $wpdb;
 
 		$ids = [];
-		foreach ( $this->lesson_meta_rows( "( meta_key = 'attachment' AND meta_value <> '' AND meta_value <> '0' ) OR ( meta_key = 'video_source' AND ( meta_value LIKE '%html5%' OR meta_value LIKE '%\"subtitle\":%' ) )" ) as $row ) {
+		foreach ( $this->lesson_meta_rows( "( meta_key = 'attachment' AND meta_value <> '' AND meta_value <> '0' ) OR ( meta_key = 'video_source' AND ( meta_value LIKE '%html5%' OR meta_value LIKE '%\"subtitle\":%' OR meta_value LIKE '%uploads%' OR meta_value LIKE '%gemoffload_file%' ) )" ) as $row ) {
 			foreach ( self::ids_in_row( $row ) as $id => $role ) {
 				if ( $this->kind_on( self::ROLE_KIND[ $role ] ) ) {
 					$ids[] = $id;
@@ -293,6 +294,7 @@ final class Academy extends Integration {
 				$ids[] = (int) ( $video['id'] ?? 0 );
 			}
 			$ids[] = (int) ( $video['subtitle'] ?? 0 );
+			$ids[] = self::video_by_address( $video );
 		}
 
 		return array_values( array_filter( $ids ) );
@@ -311,7 +313,13 @@ final class Academy extends Integration {
 			$likes[] = $wpdb->prepare( 'meta_value LIKE %s', '%"' . $field . '":' . $id . '}%' );
 			$likes[] = $wpdb->prepare( 'meta_value LIKE %s', '%"' . $field . '":"' . $id . '"%' );
 		}
-		$where = $wpdb->prepare( "( meta_key = 'attachment' AND meta_value = %s )", $id ) . " OR ( meta_key = 'video_source' AND ( " . implode( ' OR ', $likes ) . ' ) )';
+		// A video given as an address names the file rather than its ID.
+		$file = pathinfo( (string) get_post_meta( $attachment_id, '_wp_attached_file', true ), PATHINFO_FILENAME );
+		if ( '' !== $file ) {
+			$likes[] = $wpdb->prepare( 'meta_value LIKE %s', '%' . $wpdb->esc_like( $file ) . '%' );
+		}
+		$likes[] = $wpdb->prepare( 'meta_value LIKE %s', '%gemoffload_file=%' );
+		$where   = $wpdb->prepare( "( meta_key = 'attachment' AND meta_value = %s )", $id ) . " OR ( meta_key = 'video_source' AND ( " . implode( ' OR ', $likes ) . ' ) )';
 
 		$out = [];
 		foreach ( $this->lesson_meta_rows( $where ) as $row ) {
@@ -369,7 +377,23 @@ final class Academy extends Integration {
 		if ( $id && 'html5' === ( $video['type'] ?? '' ) ) {
 			$out[ $id ] = 'video';
 		}
+		$linked = self::video_by_address( $video );
+		if ( $linked ) {
+			$out[ $linked ] = 'video';
+		}
 		return $out;
+	}
+
+	/**
+	 * The media library file behind a video given as an address on this site
+	 * ("External URL", or an HTML5 video saved without an ID).
+	 */
+	private static function video_by_address( array $video ): int {
+		$type = (string) ( $video['type'] ?? '' );
+		if ( ! in_array( $type, [ 'external', 'html5' ], true ) || ( 'html5' === $type && ! empty( $video['id'] ) ) || ! is_string( $video['url'] ?? null ) ) {
+			return 0;
+		}
+		return UrlRewriter::attachment_for_url( $video['url'] );
 	}
 
 	/**
