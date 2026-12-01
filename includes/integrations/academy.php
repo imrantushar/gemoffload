@@ -16,8 +16,9 @@ if ( ! defined( 'ABSPATH' ) ) {
  *
  * Who can open a private file, checked on every click:
  *  - lesson files: anyone Academy lets into one of the lessons using it
- *    (enrolled, the course instructor, a public course, a preview lesson);
- *  - assignment files: anyone Academy lets into one of the assignments;
+ *    (enrolled, the course instructor, a public course, a preview lesson),
+ *    unless content drip or the course timer holds that lesson back;
+ *  - assignment files: the same for the assignment;
  *  - submissions: the student who submitted and the course's instructors;
  *  - always: administrators and anyone who can edit the file.
  *
@@ -209,19 +210,17 @@ final class Academy extends Integration {
 	public function grants( int $attachment_id ): bool {
 		$user_id = get_current_user_id();
 
+		$topics = [];
 		foreach ( array_keys( $this->lessons_using( $attachment_id ) ) as $lesson_id ) {
-			foreach ( $this->courses_with( $lesson_id, 'lesson' ) as $course_id ) {
-				if ( \Academy\Helper::has_permission_to_access_lesson_curriculum( $course_id, $lesson_id, $user_id ) ) {
-					return true;
-				}
-			}
+			$topics[] = [ 'lesson', $lesson_id ];
+		}
+		foreach ( $this->assignments_using( $attachment_id ) as $assignment_id ) {
+			$topics[] = [ 'assignment', $assignment_id ];
 		}
 
-		foreach ( $this->assignments_using( $attachment_id ) as $assignment_id ) {
-			foreach ( $this->courses_with( $assignment_id, 'assignment' ) as $course_id ) {
-				if ( \Academy\Helper::has_permission_to_access_curriculum( $course_id, $user_id, $assignment_id, 'assignment' ) ) {
-					return true;
-				}
+		foreach ( $topics as list( $type, $topic_id ) ) {
+			if ( $this->may_open_topic( $type, $topic_id, (int) $user_id ) ) {
+				return true;
 			}
 		}
 
@@ -236,6 +235,21 @@ final class Academy extends Integration {
 			}
 		}
 
+		return false;
+	}
+
+	/**
+	 * Allowed into the topic by one of its courses, and not held back there.
+	 */
+	private function may_open_topic( string $type, int $topic_id, int $user_id ): bool {
+		foreach ( $this->courses_with( $topic_id, $type ) as $course_id ) {
+			$allowed = 'lesson' === $type
+				? \Academy\Helper::has_permission_to_access_lesson_curriculum( $course_id, $topic_id, $user_id )
+				: \Academy\Helper::has_permission_to_access_curriculum( $course_id, $user_id, $topic_id, $type );
+			if ( $allowed && ! AcademyLocks::locked( $course_id, $topic_id, $type, $user_id ) ) {
+				return true;
+			}
+		}
 		return false;
 	}
 
