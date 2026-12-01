@@ -1,6 +1,7 @@
 <?php
 // Product folders and records, against stand-in tables.
 use GemOffload\Contexts;
+use GemOffload\Integrations\ABlocks;
 use GemOffload\Integrations\GemBoards;
 use GemOffload\Items\ItemRepository;
 use GemOffload\Settings;
@@ -25,6 +26,25 @@ check( 'GemBoards: stored privately', found( $boards->key(), $row ) && found( $b
 $wpdb->delete( $wpdb->prefix . 'gemboards_task_attachments', [ 'task_id' => 5 ] ); // What deleting a card does.
 $boards->pick_up( 20 ); drain();
 check( 'GemBoards: deleting the card removes the cloud file', ! found( $boards->key(), $row ) );
+
+// ── aBlocks: earlier form entries ──────────────────────────────────────────
+$wpdb->query( "CREATE TABLE {$wpdb->prefix}ablocks_form_meta ( meta_id bigint unsigned AUTO_INCREMENT PRIMARY KEY, entry_id bigint, meta_key varchar(255), meta_value text )" );
+$forms = new ABlocks(); $forms->register_context(); switch_on( $forms->key() );
+$old   = md5( 'old' ) . '.txt'; $media = md5( 'media' ) . '.txt'; $typed = md5( 'typed' ) . '.txt';
+$path  = put( "2025/03/$old", 'old entry' );
+$lib   = put( "2025/03/$media", 'library file' );
+wp_insert_attachment( [ 'post_mime_type' => 'text/plain', 'post_title' => 'lib', 'post_status' => 'inherit' ], $lib ); drain();
+put( "2025/03/$typed", 'not really' ); put( 'plain.css', 'css' );
+$entry = function ( array $files ) use ( $wpdb ) { $wpdb->insert( $wpdb->prefix . 'ablocks_form_meta', [ 'entry_id' => 1, 'meta_key' => 'upload', 'meta_value' => wp_json_encode( $files ) ] ); };
+$file  = function ( string $name, string $address ) { return [ 'type' => 'file', 'name' => $name, 'url' => $address ]; };
+$entry( [ $file( $old, "/wp-content/uploads/2025/03/$old" ), $file( $media, "/wp-content/uploads/2025/03/$media" ) ] );
+$entry( [ $file( 'plain.css', '/wp-content/uploads/plain.css' ), $file( $typed, "/wp-content/uploads/../$typed" ) ] );
+$all = new ReflectionProperty( GemOffload\Integrations\Integrations::class, 'all' ); $all->setAccessible( true ); $all->setValue( null, [ $forms->key() => $forms ] );
+$listed = $forms->missing();
+check( 'aBlocks: only the entry\'s own upload is listed', 1 === count( $listed ), wp_json_encode( $listed ) );
+$forms->start_move(); drain(); drain();
+check( 'aBlocks: the earlier file is moved', 'done' === $forms->move_state()['status'] && $listed && found( $forms->key(), $listed[0][1] ) && found( $forms->key(), $listed[0][1] )->local_path === $path && found( $forms->key(), $listed[0][1] )->is_synced() );
+check( 'aBlocks: only administrators open it', $forms->may_open( 0, 1 ) && ! $forms->may_open( 0, 0 ) );
 
 // ── Moving existing files includes the ones outside the media library ──────
 final class Test_Own extends GemOffload\Integrations\Integration {

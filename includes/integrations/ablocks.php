@@ -1,6 +1,9 @@
 <?php
 namespace GemOffload\Integrations;
 
+use GemOffload\Items\ItemRepository;
+use GemOffload\Keys;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -31,7 +34,7 @@ final class ABlocks extends FolderIntegration {
 	}
 
 	protected function description(): string {
-		return __( 'Files visitors send through aBlocks forms. Kept in the private bucket and opened only by administrators, including from links in form emails. Applies to new submissions.', 'gemoffload' );
+		return __( 'Files visitors send through aBlocks forms. Kept in the private bucket and opened only by administrators, including from links in form emails. Includes the files of earlier saved entries.', 'gemoffload' );
 	}
 
 	public function detected(): bool {
@@ -68,6 +71,53 @@ final class ABlocks extends FolderIntegration {
 			}
 		}
 		return $data;
+	}
+
+	/** Files named by saved form entries; each entry records the file's address. */
+	protected function own_files(): array {
+		global $wpdb;
+		$table = $wpdb->prefix . 'ablocks_form_meta';
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- aBlocks' own table.
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
+			return [];
+		}
+		$values = (array) $wpdb->get_col( $wpdb->prepare( 'SELECT meta_value FROM %i WHERE meta_value LIKE %s ORDER BY meta_id', $table, '%' . $wpdb->esc_like( '"file"' ) . '%' ) );
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+
+		$basedir = trailingslashit( wp_get_upload_dir()['basedir'] );
+		$out     = [];
+		foreach ( $values as $value ) {
+			$files = json_decode( (string) $value, true );
+			foreach ( is_array( $files ) ? $files : [] as $file ) {
+				if ( ! is_array( $file ) || 'file' !== ( $file['type'] ?? '' ) ) {
+					continue;
+				}
+				$name = (string) ( $file['name'] ?? '' );
+				// The month folder from the address, and only the random name aBlocks gives.
+				if ( ! preg_match( '/^[a-f0-9]{32}\.[A-Za-z0-9]+$/', $name ) || ! preg_match( '#/uploads/((?:\d{4}/\d{2}/)?)' . preg_quote( $name, '#' ) . '$#', (string) ( $file['url'] ?? '' ), $m ) ) {
+					continue;
+				}
+				$path = $basedir . $m[1] . $name;
+				if ( $this->may_take( $path ) ) {
+					$out[ self::id_for_path( $path ) ] = $path;
+				}
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * A form value is typed by a visitor, so a file that belongs to the media
+	 * library or to something else already stored is left alone.
+	 */
+	private function may_take( string $path ): bool {
+		global $wpdb;
+		$item = ItemRepository::find_by_path( $path );
+		if ( $item ) {
+			return $item->source_type === $this->key();
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one lookup by file.
+		return ! $wpdb->get_var( $wpdb->prepare( "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_wp_attached_file' AND meta_value = %s LIMIT 1", Keys::relative_to_uploads( $path ) ) );
 	}
 
 	public function may_open( int $source_id, int $user_id ): bool {
