@@ -27,6 +27,9 @@ GemOffload moves your WordPress media library and protected files to cloud objec
 * Offload existing media in the background, or download everything back to the server
 * All cloud work runs in Action Scheduler jobs with retries; the queue pauses itself after repeated connection errors
 
+= Image editing and optimizers =
+Earlier versions of an edited image stay stored, so "Restore original" keeps working. WebP and AVIF copies made by EWWW Image Optimizer, Imagify or Modern Image Formats are stored beside their images, and server copies of public images wait up to an hour for the optimizer to finish.
+
 = Security =
 * Secrets encrypted with libsodium, or kept out of the database entirely with wp-config.php constants
 * Private files are never public: signed links expire within minutes (at least 4 hours for video and audio, so a long lesson keeps playing)

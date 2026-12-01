@@ -8,6 +8,7 @@ use GemOffload\Items\ItemRepository;
 use GemOffload\Manager;
 use GemOffload\Media\MediaHooks;
 use GemOffload\Media\OldAddress;
+use GemOffload\Media\Optimizers;
 use GemOffload\Ref;
 use GemOffload\Settings;
 
@@ -34,6 +35,16 @@ final class RemoveLocalJob {
 
 		$level = self::level_for( $items );
 		if ( 'keep' === $level ) {
+			return;
+		}
+
+		// An optimiser still has to read these files. Private ones don't wait:
+		// on the server they can be downloaded by anyone who knows the address.
+		$private = (bool) array_filter( $items, function ( Item $item ) {
+			return $item->is_private();
+		} );
+		if ( ! $private && Optimizers::busy( $attachment_id ) ) {
+			Queue::enqueue( Queue::REMOVE_LOCAL, [ $attachment_id ], 10 * MINUTE_IN_SECONDS );
 			return;
 		}
 
@@ -143,7 +154,7 @@ final class RemoveLocalJob {
 		}
 
 		return array_values( array_filter( $items, function ( Item $item ) {
-			return ! in_array( $item->variant, [ 'original', 'original_image' ], true );
+			return 0 !== strpos( $item->variant, 'backup:' ) && ! in_array( strtok( $item->variant, '+' ), [ 'original', 'original_image' ], true );
 		} ) );
 	}
 }

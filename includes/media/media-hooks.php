@@ -36,6 +36,9 @@ final class MediaHooks {
 	 */
 	const PRIVATE_BY_META = '_gemoffload_private_by';
 
+	/** @var array<int,true> replaced files to record when the request ends */
+	private static array $later = [];
+
 	public static function init(): void {
 		// Objects already stored must still be cleaned up and brought back
 		// when needed, even while another offload plugin owns the media URLs.
@@ -50,6 +53,7 @@ final class MediaHooks {
 		add_filter( 'wp_update_attachment_metadata', [ self::class, 'on_metadata' ], 99, 2 );
 
 		UrlRewriter::init();
+		Optimizers::init();
 
 		if ( is_admin() ) {
 			add_filter( 'attachment_fields_to_edit', [ self::class, 'fields_to_edit' ], 20, 2 );
@@ -69,9 +73,43 @@ final class MediaHooks {
 	 */
 	public static function on_metadata( $metadata, $attachment_id ) {
 		if ( is_array( $metadata ) && self::offload_enabled() ) {
-			self::sync_attachment( (int) $attachment_id, $metadata );
+			if ( self::file_replaced( (int) $attachment_id ) ) {
+				self::sync_later( (int) $attachment_id );
+			} else {
+				self::sync_attachment( (int) $attachment_id, $metadata );
+			}
 		}
 		return $metadata;
+	}
+
+	/**
+	 * Whether the attachment now points at a different file than the one stored:
+	 * an image edit, "Restore original" or a media replacement.
+	 */
+	private static function file_replaced( int $attachment_id ): bool {
+		$item = ItemRepository::find_variant( 'attachment', $attachment_id );
+		$file = (string) get_post_meta( $attachment_id, '_wp_attached_file', true );
+		return $item && '' !== $file && trailingslashit( wp_get_upload_dir()['basedir'] ) . $file !== $item->local_path;
+	}
+
+	/**
+	 * WordPress records the files it keeps for "Restore original" after it has
+	 * saved the new metadata, so wait until the request is done writing.
+	 */
+	private static function sync_later( int $attachment_id ): void {
+		if ( ! self::$later ) {
+			add_action( 'shutdown', [ self::class, 'sync_replaced' ], 3 );
+		}
+		self::$later[ $attachment_id ] = true;
+	}
+
+	public static function sync_replaced(): void {
+		$ids         = array_keys( self::$later );
+		self::$later = [];
+		foreach ( $ids as $id ) {
+			ItemRepository::forget( 'attachment', $id );
+			self::sync_attachment( $id );
+		}
 	}
 
 	/**
@@ -91,6 +129,7 @@ final class MediaHooks {
 		$metadata    = $metadata ?? wp_get_attachment_metadata( $attachment_id, true );
 		$metadata    = is_array( $metadata ) ? $metadata : [];
 		$variants    = self::variants( $file, $metadata );
+		$variants   += self::backup_variants( $attachment_id, $file, $variants );
 		$private     = self::is_private( $attachment_id );
 		$context_key = $private ? Contexts::MEDIA_PRIVATE : Contexts::MEDIA;
 		$context     = Contexts::get( $context_key );
@@ -108,8 +147,11 @@ final class MediaHooks {
 		$bucket     = Settings::bucket_for( $visibility );
 		$basedir    = trailingslashit( wp_get_upload_dir()['basedir'] );
 		$existing   = ItemRepository::for_source( 'attachment', $attachment_id, true );
+		$existing   = self::follow_files( $attachment_id, $existing, $variants, $basedir );
+		$variants   = self::with_sidecars( $variants, $existing, $basedir );
 		$uuid       = $existing['original']->meta['uuid'] ?? str_replace( '-', '', wp_generate_uuid4() );
 		$time       = (int) get_post_time( 'U', true, $attachment_id );
+		$keys       = [];
 
 		foreach ( $variants as $variant => $relative ) {
 			$path = $basedir . $relative;
@@ -128,6 +170,35 @@ final class MediaHooks {
 				'time'     => $time ? $time : time(),
 				'revision' => $revision,
 			] );
+
+			// A WebP or AVIF copy lives beside the file it was made from, so its
+			// address is that file's address with the other name.
+			$source = self::sidecar_source( $variant );
+			if ( '' !== $source ) {
+				if ( ! isset( $keys[ $source ] ) ) {
+					continue;
+				}
+				$key = ( false === strrpos( $keys[ $source ], '/' ) ? '' : substr( $keys[ $source ], 0, strrpos( $keys[ $source ], '/' ) + 1 ) ) . wp_basename( $relative );
+				if ( $changed && $item->object_key === $key && $item->bucket === $bucket ) {
+					ItemRepository::update( $item->id, [
+						'status'     => Item::PENDING,
+						'size_bytes' => (int) filesize( $path ),
+						'attempts'   => 0,
+					] );
+					Queue::enqueue( Queue::UPLOAD, [ $item->id ] );
+					continue;
+				}
+			}
+			$keys[ $variant ] = $key;
+
+			// An earlier version of the image, kept for "Restore original": leave
+			// its object where it is, even when its server copy is gone.
+			if ( $item && 0 === strpos( $variant, 'backup:' ) && $item->bucket === $bucket && $item->local_path === $path ) {
+				if ( Item::PENDING === $item->status ) {
+					Queue::enqueue( Queue::UPLOAD, [ $item->id ] );
+				}
+				continue;
+			}
 
 			if ( $item && $item->object_key === $key && $item->bucket === $bucket ) {
 				if ( $item->local_path !== $path ) {
@@ -186,6 +257,111 @@ final class MediaHooks {
 		}
 
 		ItemRepository::forget( 'attachment', $attachment_id );
+	}
+
+	/**
+	 * Files WordPress keeps so an edited image can be restored.
+	 *
+	 * @return array<string,string> variant => path relative to uploads
+	 */
+	private static function backup_variants( int $attachment_id, string $file, array $variants ): array {
+		$backups = get_post_meta( $attachment_id, '_wp_attachment_backup_sizes', true );
+		$dir     = dirname( ltrim( $file, '/' ) );
+		$dir     = '.' === $dir ? '' : trailingslashit( $dir );
+		$out     = [];
+
+		foreach ( is_array( $backups ) ? $backups : [] as $name => $data ) {
+			if ( empty( $data['file'] ) ) {
+				continue;
+			}
+			$relative = $dir . wp_basename( $data['file'] );
+			if ( ! in_array( $relative, $variants, true ) && ! in_array( $relative, $out, true ) ) {
+				$out[ substr( 'backup:' . $name, 0, 57 ) ] = $relative;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * An image edit gives each size a new file and keeps the old one as a
+	 * backup; "Restore original" swaps them back. Move each stored object to the
+	 * variant its file now belongs to, so no version is deleted or uploaded
+	 * twice, even when its server copy is gone.
+	 *
+	 * @param Item[] $existing
+	 * @return Item[]
+	 */
+	private static function follow_files( int $attachment_id, array $existing, array $variants, string $basedir ): array {
+		$by_path = [];
+		foreach ( $existing as $name => $item ) {
+			$by_path[ $item->local_path ] = $name;
+		}
+
+		$moves = [];
+		foreach ( $variants as $variant => $relative ) {
+			$path = $basedir . $relative;
+			$old  = $by_path[ $path ] ?? null;
+			if ( null !== $old && $old !== $variant && ( ! isset( $existing[ $variant ] ) || $existing[ $variant ]->local_path !== $path ) ) {
+				$moves[ $variant ] = $existing[ $old ];
+			}
+		}
+		if ( ! $moves ) {
+			return $existing;
+		}
+
+		// Two steps, so a variant name freed by one move can be taken by another.
+		foreach ( $moves as $item ) {
+			ItemRepository::update( $item->id, [ 'variant' => '#' . $item->id ] );
+		}
+		foreach ( $moves as $variant => $item ) {
+			$taken = ItemRepository::find_variant( 'attachment', $attachment_id, $variant );
+			if ( $taken ) {
+				Manager::queue_delete_object( $taken );
+			}
+			ItemRepository::update( $item->id, [ 'variant' => $variant ] );
+		}
+
+		return ItemRepository::for_source( 'attachment', $attachment_id, true );
+	}
+
+	/**
+	 * Add each file's WebP and AVIF copies. A copy already stored stays listed
+	 * while its source is, even after its server copy was removed.
+	 */
+	private static function with_sidecars( array $variants, array $existing, string $basedir ): array {
+		$out = $variants;
+		foreach ( $variants as $variant => $relative ) {
+			foreach ( Optimizers::sidecars( $relative ) as $sidecar ) {
+				if ( ! in_array( $sidecar, $out, true ) ) {
+					$out[ self::sidecar_name( $variant, $sidecar ) ] = $sidecar;
+				}
+			}
+		}
+
+		$base = wp_normalize_path( $basedir );
+		foreach ( $existing as $name => $item ) {
+			$source = self::sidecar_source( (string) $name );
+			$path   = wp_normalize_path( $item->local_path );
+			if ( '' === $source || isset( $out[ $name ] ) || ! isset( $variants[ $source ] ) || 'removed' !== $item->local_state || 0 !== strpos( $path, $base ) ) {
+				continue;
+			}
+			$relative = substr( $path, strlen( $base ) );
+			// Only while the source keeps the name the copy was made from.
+			if ( 0 === strpos( wp_basename( $relative ), (string) pathinfo( $variants[ $source ], PATHINFO_FILENAME ) . '.' ) ) {
+				$out[ $name ] = $relative;
+			}
+		}
+		return $out;
+	}
+
+	private static function sidecar_name( string $variant, string $file ): string {
+		return substr( $variant, 0, 50 ) . '+' . strtolower( (string) pathinfo( $file, PATHINFO_EXTENSION ) );
+	}
+
+	/** The variant a sidecar belongs to, or '' for an ordinary variant. */
+	private static function sidecar_source( string $variant ): string {
+		$at = strrpos( $variant, '+' );
+		return false !== $at && in_array( substr( $variant, $at + 1 ), [ 'webp', 'avif' ], true ) ? substr( $variant, 0, $at ) : '';
 	}
 
 	// ── Privacy ─────────────────────────────────────────────────────────────
@@ -266,6 +442,20 @@ final class MediaHooks {
 				continue;
 			}
 			$variants[ substr( (string) $size, 0, 64 ) ] = $relative;
+		}
+
+		// Modern Image Formats records its WebP and AVIF files in the metadata.
+		$sources = [ 'original' => $metadata['sources'] ?? [] ];
+		foreach ( (array) ( $metadata['sizes'] ?? [] ) as $size => $data ) {
+			$sources[ (string) $size ] = $data['sources'] ?? [];
+		}
+		foreach ( $sources as $name => $formats ) {
+			foreach ( (array) $formats as $format ) {
+				$relative = empty( $format['file'] ) ? '' : $dir . wp_basename( $format['file'] );
+				if ( '' !== $relative && isset( $variants[ $name ] ) && ! in_array( $relative, $variants, true ) && preg_match( '/\.(webp|avif)$/i', $relative ) ) {
+					$variants[ self::sidecar_name( (string) $name, $relative ) ] = $relative;
+				}
+			}
 		}
 
 		return $variants;
