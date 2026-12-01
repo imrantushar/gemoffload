@@ -99,6 +99,15 @@ abstract class Integration {
 		return '';
 	}
 
+	/**
+	 * Anything the "Cloud storage" page should warn about.
+	 *
+	 * @return string[]
+	 */
+	public function warnings(): array {
+		return [];
+	}
+
 	/** Called after the product's "Cloud storage" page saves the switches. */
 	public function after_save(): void {}
 

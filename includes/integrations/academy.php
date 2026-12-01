@@ -71,6 +71,11 @@ final class Academy extends Integration {
 				'label'       => __( 'Assignment submissions', 'gemoffload' ),
 				'description' => __( 'Files students submit. Only the student and the course instructors can open them.', 'gemoffload' ),
 			],
+			AcademyScorm::KIND   => [
+				'label'       => __( 'SCORM packages (stay on this server)', 'gemoffload' ),
+				'description' => __( 'Academy LMS Pro packages open only for people who may take the course. The web server has to pass their requests to WordPress.', 'gemoffload' ),
+				'opt_in'      => true,
+			],
 		];
 	}
 
@@ -93,7 +98,20 @@ final class Academy extends Integration {
 		] );
 	}
 
+	/** Protecting SCORM packages needs no bucket. */
+	public function warnings(): array {
+		if ( ! AcademyScorm::on() || AcademyScorm::protected_by_server() ) {
+			return [];
+		}
+		/* translators: %s: a web server configuration line */
+		return [ sprintf( __( 'SCORM packages are still open to anyone with their address: this server sends them without asking WordPress. On nginx, add this line to the site configuration, above other location rules, and reload it: %s', 'gemoffload' ), AcademyScorm::nginx_rule() ) ];
+	}
+
 	public function hooks(): void {
+		( new AcademyScorm( function ( int $lesson ) {
+			return $this->courses_with( $lesson, 'lesson' );
+		} ) )->register();
+
 		// The course builder saves lessons through Academy's REST API.
 		add_filter( 'rest_request_after_callbacks', [ $this, 'after_rest' ], 10, 3 );
 

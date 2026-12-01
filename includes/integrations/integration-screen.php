@@ -180,6 +180,9 @@ final class IntegrationScreen {
 			/* translators: %s: plugin names */
 			$this->notice( sprintf( __( 'Files in the media library are not moved while %s is active.', 'gemoffload' ), implode( ', ', Conflicts::active() ) ) );
 		}
+		foreach ( $this->integrations as $integration ) {
+			array_map( [ $this, 'notice' ], $integration->warnings() );
+		}
 		if ( OldAddress::failing() ) {
 			$this->notice( __( 'This server doesn\'t pass some missing files to WordPress, so those server copies are kept.', 'gemoffload' ) );
 		}
