@@ -45,7 +45,7 @@ final class QuizPress extends Integration {
 		Contexts::register( self::KEY, [
 			'label'       => __( 'Student answer files', 'gemoffload' ),
 			'product'     => 'QuizPress',
-			'description' => __( 'Files students upload as quiz answers. Kept in the private bucket and opened only by the student, the quiz author and editors.', 'gemoffload' ),
+			'description' => __( 'Files students upload as quiz answers. Kept in the private bucket and opened only by the student, the quiz author and editors. QuizPress keeps only certificate fonts and temporary files in its own uploads folder; those stay on this server.', 'gemoffload' ),
 			'visibility'  => 'private',
 			'source'      => 'QuizPress',
 			'locked'      => [ 'visibility' ],
