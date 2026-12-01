@@ -66,6 +66,8 @@ final class Contexts {
 			'opt_in'      => false,
 			// Private files only: delete the local copy once it is verified.
 			'remove_local' => false,
+			// With remove_local: public files lose their server copy too.
+			'remove_public' => false,
 			// With remove_local: only remove once the file's old address keeps
 			// working through WordPress.
 			'keep_address' => false,
@@ -80,10 +82,10 @@ final class Contexts {
 		self::$contexts[ $key ]['key'] = $key;
 	}
 
-	/** Give a registered context sub-switches. */
-	public static function add_kinds( string $key, array $kinds ): void {
+	/** Change one registration value that depends on a setting. */
+	public static function set_arg( string $key, string $name, $value ): void {
 		if ( isset( self::$contexts[ $key ] ) ) {
-			self::$contexts[ $key ]['kinds'] = $kinds;
+			self::$contexts[ $key ][ $name ] = $value;
 		}
 	}
 
