@@ -12,6 +12,15 @@ function put( string $relative, string $content ): string { $path = wp_upload_di
 function url( string $relative ): string { return wp_upload_dir()['baseurl'] . "/$relative"; }
 function switch_on( string $key, array $kinds = [] ) { Settings::save( [ 'contexts' => [ $key => [ 'enabled' => true, 'visibility' => 'private', 'kinds' => $kinds ] ] ] ); }
 function found( string $key, int $id ) { ItemRepository::forget( $key, $id ); return ItemRepository::find_variant( $key, $id ); }
+function attach_photo(): int {
+	Settings::save( [ 'buckets' => [ 'public' => [ 'name' => 'pub', 'public_url' => 'https://cdn.example.test/pub' ], 'private' => [ 'name' => 'priv' ] ] ] );
+	GemOffload\Manager::reset_driver();
+	$path = put( '2026/12/photo.jpg', 'jpeg' );
+	$id   = wp_insert_attachment( [ 'post_mime_type' => 'image/jpeg', 'post_title' => 'photo', 'post_status' => 'inherit' ], $path );
+	wp_update_attachment_metadata( $id, [ 'filesize' => 4 ] );
+	drain();
+	return $id;
+}
 global $wpdb;
 
 // ── GemBoards ──────────────────────────────────────────────────────────────
@@ -45,6 +54,22 @@ check( 'aBlocks: only the entry\'s own upload is listed', 1 === count( $listed )
 $forms->start_move(); drain(); drain();
 check( 'aBlocks: the earlier file is moved', 'done' === $forms->move_state()['status'] && $listed && found( $forms->key(), $listed[0][1] ) && found( $forms->key(), $listed[0][1] )->local_path === $path && found( $forms->key(), $listed[0][1] )->is_synced() );
 check( 'aBlocks: only administrators open it', $forms->may_open( 0, 1 ) && ! $forms->may_open( 0, 0 ) );
+
+// ── GemCRM: contact photos keep the uploads address ────────────────────────
+$photo = attach_photo();
+$remote = wp_get_attachment_url( $photo );
+$during = function ( string $method, string $route ) use ( $photo ) {
+	$request = new WP_REST_Request( $method, $route );
+	apply_filters( 'rest_request_before_callbacks', null, [], $request );
+	$url = wp_get_attachment_url( $photo );
+	apply_filters( 'rest_request_after_callbacks', null, [], $request );
+	return $url;
+};
+$local = wp_get_upload_dir()['baseurl'];
+check( 'GemCRM: the photo is normally served from the bucket', 0 !== strpos( $remote, $local ), $remote );
+check( 'GemCRM: saving a contact sees the uploads address', 0 === strpos( $during( 'POST', '/gemcrm/v1/contacts' ), $local ) );
+check( 'GemCRM: reading is unchanged', $remote === $during( 'GET', '/gemcrm/v1/contacts' ) );
+check( 'GemCRM: the cloud address returns afterwards', $remote === wp_get_attachment_url( $photo ) );
 
 // ── Moving existing files includes the ones outside the media library ──────
 final class Test_Own extends GemOffload\Integrations\Integration {

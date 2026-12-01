@@ -48,6 +48,7 @@ final class Plugin {
 		Backups::init();
 		BackupController::init();
 		MediaHooks::init();
+		Compat\GemCrm::init();
 		PrivateDelivery::init();
 		\GemOffload\Media\OldAddress::init();
 		RestController::init();
