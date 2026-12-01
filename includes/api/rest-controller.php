@@ -408,6 +408,7 @@ final class RestController {
 		}
 
 		return new WP_REST_Response( [
+			'export_url' => html_entity_decode( \GemOffload\Admin\MediaActions::export_url() ),
 			'items'   => $rows,
 			'total'   => $result['total'],
 			'sources' => $sources,

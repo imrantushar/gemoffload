@@ -359,6 +359,12 @@ final class Manager {
 		return ItemRepository::query( $args );
 	}
 
+	/** A file's path inside uploads, or its name when it lives elsewhere. */
+	public static function relative_name( Item $item ): string {
+		$relative = Keys::relative_to_uploads( $item->local_path );
+		return '' !== $relative ? $relative : $item->filename();
+	}
+
 	/**
 	 * Mark a row for deletion and queue the delete job. A row never uploaded
 	 * is simply removed.

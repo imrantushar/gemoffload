@@ -55,7 +55,7 @@ const AccessPill = ( { row } ) => {
 export default function Files() {
 	const dispatch = useDispatch();
 	const query = useQuery();
-	const { data, total, sources, loading } = useSelector( ( state ) => state.items );
+	const { data, total, sources, exportUrl, loading } = useSelector( ( state ) => state.items );
 
 	const [ status, setStatus ] = useState( query.get( 'status' ) || '' );
 	const [ visibility, setVisibility ] = useState( '' );
@@ -99,10 +99,17 @@ export default function Files() {
 			title={ __( 'Files', 'gemoffload' ) }
 			description={ __( 'Every object in your buckets, one row per file and image size.', 'gemoffload' ) }
 			actions={
-				<button type="button" className="gemoffload-btn gemoffload-btn--outline" onClick={ () => setConfirmAll( true ) }>
-					<RotateCcw size={ 15 } />
-					{ __( 'Retry all failed', 'gemoffload' ) }
-				</button>
+				<div className="flex flex-wrap gap-2">
+					{ exportUrl && (
+						<a className="gemoffload-btn gemoffload-btn--outline" href={ exportUrl }>
+							{ __( 'Export failed (CSV)', 'gemoffload' ) }
+						</a>
+					) }
+					<button type="button" className="gemoffload-btn gemoffload-btn--outline" onClick={ () => setConfirmAll( true ) }>
+						<RotateCcw size={ 15 } />
+						{ __( 'Retry all failed', 'gemoffload' ) }
+					</button>
+				</div>
 			}
 		>
 			<div className="gemoffload-card overflow-hidden">

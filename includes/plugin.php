@@ -62,6 +62,7 @@ final class Plugin {
 			( new Menu() )->register();
 			( new Assets() )->register();
 			Notices::init();
+			Admin\MediaActions::init();
 		}
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
