@@ -53,7 +53,7 @@ PHP
 }
 
 failed=0
-for test in "$HERE"/platform.php "$HERE"/queue.php; do
+for test in "$HERE"/platform.php "$HERE"/queue.php "$HERE"/media.php; do
 	echo "── $(basename "$test")"
 	fresh_site
 	if ! wp --path="$WP" eval-file "$test" 2>&1 | tee "$WORK/out.log"; then
