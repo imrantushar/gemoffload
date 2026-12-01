@@ -68,7 +68,8 @@ class Installer {
   PRIMARY KEY  (id),
   UNIQUE KEY source_variant (source_type,source_id,variant),
   KEY status (status,updated_at),
-  KEY object_key (object_key(191))
+  KEY object_key (object_key(191)),
+  KEY local_path (local_path(191))
 ) {$charset};";
 
 		dbDelta( $sql );

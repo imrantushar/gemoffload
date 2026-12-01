@@ -73,8 +73,8 @@ final class RemoveLocalJob {
 	}
 
 	/**
-	 * One private file a product stores outside the media library, for a
-	 * context that asked for its local copy to be removed.
+	 * One file a product stores outside the media library, for a context that
+	 * asked for its local copy to be removed.
 	 */
 	public static function run_item( $item_id ): void {
 		$item = ItemRepository::find( (int) $item_id );
@@ -108,11 +108,11 @@ final class RemoveLocalJob {
 	}
 
 	public static function removes_local( Item $item ): bool {
-		if ( 'attachment' === $item->source_type || ! $item->is_private() ) {
+		if ( 'attachment' === $item->source_type ) {
 			return false;
 		}
 		$context = Contexts::get( $item->source_type );
-		return $context && $context['enabled'] && ! empty( $context['remove_local'] );
+		return $context && $context['enabled'] && ! empty( $context['remove_local'] ) && ( $item->is_private() || ! empty( $context['remove_public'] ) );
 	}
 
 	private static function remove( Item $item ): void {
