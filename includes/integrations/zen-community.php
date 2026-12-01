@@ -167,6 +167,34 @@ final class ZenCommunity extends Integration {
 		Contexts::set_arg( self::OPEN, 'remove_public', Contexts::kind_enabled( self::OPEN, 'remove_copies' ) );
 	}
 
+	public function menu_slug(): string {
+		return 'zencommunity-settings';
+	}
+
+	public function after_save(): void {
+		Contexts::set_arg( self::OPEN, 'remove_public', Contexts::kind_enabled( self::OPEN, 'remove_copies' ) );
+	}
+
+	/** ZenCommunity sorts every file its own way, so it moves them itself. */
+	public function missing(): array {
+		return [];
+	}
+
+	public function pick_up( int $limit ): void {}
+
+	public function start_move(): void {
+		$this->start_sync();
+	}
+
+	public function move_state(): array {
+		return self::state();
+	}
+
+	public function counts(): array {
+		global $wpdb;
+		return self::count_items( $wpdb->prepare( 'source_type LIKE %s', 'zencommunity.%' ) );
+	}
+
 	/** Any of the three parts switched on. */
 	public function switched_on(): bool {
 		return Contexts::enabled( self::KEY ) || Contexts::enabled( self::OPEN ) || Contexts::enabled( self::LIVECHAT );
@@ -196,10 +224,6 @@ final class ZenCommunity extends Integration {
 		// Nothing is announced when a file is tied to a post or message, so look
 		// once a request that saves something has finished.
 		add_action( 'init', [ $this, 'watch_writes' ], 20 );
-
-		if ( is_admin() ) {
-			( new ZenCommunityScreen( $this ) )->register();
-		}
 	}
 
 	// ── What ZenCommunity tells us ──────────────────────────────────────────

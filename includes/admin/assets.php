@@ -1,7 +1,6 @@
 <?php
 namespace GemOffload\Admin;
 
-use GemOffload\Integrations\ZenCommunityScreen;
 use GemOffload\Settings;
 use GemOffload\Utils\Helper;
 
@@ -17,11 +16,6 @@ class Assets {
 
 	public function enqueue_app_assets( $hook ): void {
 		if ( false === strpos( (string) $hook, '_page_' . GEMOFFLOAD_PLUGIN_SLUG ) ) {
-			return;
-		}
-		// An ordinary WordPress page under another plugin's menu: the app's
-		// styles would hide everything on it.
-		if ( false !== strpos( (string) $hook, '_page_' . ZenCommunityScreen::PAGE ) ) {
 			return;
 		}
 

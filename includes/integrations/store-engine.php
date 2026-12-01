@@ -91,6 +91,14 @@ final class StoreEngine extends Integration {
 		];
 	}
 
+	public function menu_slug(): string {
+		return 'storeengine';
+	}
+
+	public function request_marker(): string {
+		return 'storeengine';
+	}
+
 	public function register_context(): void {
 		Contexts::register( self::KEY, [
 			'label'       => __( 'StoreEngine downloadable files', 'gemoffload' ),
@@ -398,13 +406,24 @@ final class StoreEngine extends Integration {
 		return array_values( array_unique( array_filter( $ids ) ) );
 	}
 
+	/** Releases and backups sit in folders no hook announces. */
+	public function pick_up( int $limit ): void {
+		parent::pick_up( $limit );
+		if ( $this->enabled() ) {
+			$this->mirror_all();
+		}
+	}
+
 	public function reconcile_own_files(): void {
 		foreach ( array_keys( $this->all_products() ) as $product_id ) {
 			$this->sync_product( (int) $product_id );
 		}
-		if ( ! $this->enabled() ) {
-			return;
+		if ( $this->enabled() ) {
+			$this->mirror_all();
 		}
+	}
+
+	private function mirror_all(): void {
 		$uploads = wp_get_upload_dir()['basedir'];
 		if ( $this->kind_on( 'releases' ) ) {
 			$this->mirror_folders( self::RELEASES, [ $uploads . '/storeengine_uploads/versioned-files', $uploads . '/storeengine-free-versions' ], '/\\.zip$/i' );

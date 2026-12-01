@@ -18,6 +18,14 @@ final class ABlocks extends FolderIntegration {
 		return __( 'Form uploads', 'gemoffload' );
 	}
 
+	public function menu_slug(): string {
+		return 'ablocks';
+	}
+
+	public function request_marker(): string {
+		return 'ablocks';
+	}
+
 	protected function product(): string {
 		return 'aBlocks';
 	}

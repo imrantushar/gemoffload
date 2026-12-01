@@ -74,6 +74,14 @@ final class Academy extends Integration {
 		];
 	}
 
+	public function menu_slug(): string {
+		return 'academy';
+	}
+
+	public function request_marker(): string {
+		return 'academy';
+	}
+
 	public function register_context(): void {
 		Contexts::register( self::KEY, [
 			'label'       => __( 'Academy LMS course files', 'gemoffload' ),

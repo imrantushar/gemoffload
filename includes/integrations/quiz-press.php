@@ -33,6 +33,14 @@ final class QuizPress extends Integration {
 		return [];
 	}
 
+	public function menu_slug(): string {
+		return 'quizpress';
+	}
+
+	public function request_marker(): string {
+		return 'quizpress';
+	}
+
 	public function register_context(): void {
 		Contexts::register( self::KEY, [
 			'label'       => __( 'Student answer files', 'gemoffload' ),

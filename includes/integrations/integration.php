@@ -2,6 +2,8 @@
 namespace GemOffload\Integrations;
 
 use GemOffload\Contexts;
+use GemOffload\Items\Item;
+use GemOffload\Items\ItemRepository;
 use GemOffload\Utils\Conflicts;
 use GemOffload\Settings;
 use GemOffload\Media\MediaHooks;
@@ -81,6 +83,131 @@ abstract class Integration {
 	 * the daily check; default: nothing to do.
 	 */
 	public function reconcile_own_files(): void {}
+
+	/**
+	 * The product's admin menu, which gets a "Cloud storage" page; '' for none.
+	 */
+	public function menu_slug(): string {
+		return '';
+	}
+
+	/**
+	 * A request that saves something and has this in its address is followed by
+	 * a look for new files; '' for none.
+	 */
+	public function request_marker(): string {
+		return '';
+	}
+
+	/** Called after the product's "Cloud storage" page saves the switches. */
+	public function after_save(): void {}
+
+	/**
+	 * Files in use that aren't handled yet, newest first. Each is a kind of
+	 * source ('attachment' or 'own') and its ID.
+	 *
+	 * @return array<int,array{0:string,1:int}>
+	 */
+	public function missing(): array {
+		if ( ! $this->enabled() || Conflicts::media_blocked() ) {
+			return [];
+		}
+		global $wpdb;
+		$ids = array_values( array_unique( array_filter( array_map( 'intval', $this->all_attachment_ids() ) ) ) );
+		rsort( $ids );
+		$out = [];
+		foreach ( array_chunk( $ids, 500 ) as $chunk ) {
+			$in = implode( ',', $chunk );
+			// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $in is a list of integers.
+			$real    = array_map( 'intval', (array) $wpdb->get_col( "SELECT ID FROM {$wpdb->posts} WHERE post_type = 'attachment' AND ID IN ($in)" ) );
+			$handled = (array) $wpdb->get_results( $wpdb->prepare( "SELECT post_id, meta_value FROM {$wpdb->postmeta} WHERE meta_key = %s AND post_id IN ($in)", MediaHooks::PRIVATE_BY_META ) );
+			// phpcs:enable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL, PluginCheck.Security.DirectDB.UnescapedDBParameter
+			$done = [];
+			foreach ( $handled as $row ) {
+				if ( in_array( $this->key(), (array) maybe_unserialize( $row->meta_value ), true ) ) {
+					$done[] = (int) $row->post_id;
+				}
+			}
+			foreach ( $chunk as $id ) {
+				if ( in_array( $id, $real, true ) && ! in_array( $id, $done, true ) ) {
+					$out[] = [ 'attachment', $id ];
+				}
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * @param array{0:string,1:int} $file One entry of missing().
+	 */
+	public function move_file( array $file ): void {
+		if ( 'attachment' === $file[0] ) {
+			$this->protect( [ (int) $file[1] ] );
+		}
+	}
+
+	/** Handle the newest files no hook caught. */
+	public function pick_up( int $limit ): void {
+		foreach ( array_slice( $this->missing(), 0, $limit ) as $file ) {
+			$this->move_file( $file );
+		}
+	}
+
+	/** Move everything that is still on the server, with progress. */
+	public function start_move(): void {
+		Mover::start( $this );
+	}
+
+	/**
+	 * @return array{status:string,done:int,total:int}
+	 */
+	public function move_state(): array {
+		return Mover::state( $this->key() );
+	}
+
+	/**
+	 * What this product has in the cloud.
+	 *
+	 * @return array{stored:int,waiting:int,failed:int,removed:int,bytes:int}
+	 */
+	public function counts(): array {
+		global $wpdb;
+		$contexts = $this->contexts();
+		$where    = $wpdb->prepare( 'source_type IN (' . implode( ',', array_fill( 0, count( $contexts ), '%s' ) ) . ')', $contexts ); // phpcs:ignore WordPress.DB.PreparedSQL, WordPress.DB.PreparedSQLPlaceholders
+		$ids      = array_filter( array_map( 'intval', $this->all_attachment_ids() ) );
+		if ( $ids ) {
+			$where .= " OR ( source_type = 'attachment' AND variant = 'original' AND visibility = 'private' AND source_id IN (" . implode( ',', $ids ) . ') )';
+		}
+		return self::count_items( $where );
+	}
+
+	/**
+	 * @param string $where Prepared SQL condition on the items table.
+	 */
+	protected static function count_items( string $where ): array {
+		global $wpdb;
+		$out = [
+			'stored'  => 0,
+			'waiting' => 0,
+			'failed'  => 0,
+			'removed' => 0,
+			'bytes'   => 0,
+		];
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL, PluginCheck.Security.DirectDB.UnescapedDBParameter -- GemOffload's own table; $where is prepared by the callers.
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT status, local_state, COUNT(*) AS n, COALESCE(SUM(size_bytes),0) AS b FROM %i', ItemRepository::table() ) . " WHERE $where GROUP BY status, local_state" );
+		foreach ( (array) $rows as $row ) {
+			if ( Item::SYNCED === $row->status ) {
+				$out['stored']  += (int) $row->n;
+				$out['bytes']   += (int) $row->b;
+				$out['removed'] += 'removed' === $row->local_state ? (int) $row->n : 0;
+			} elseif ( Item::FAILED === $row->status ) {
+				$out['failed'] += (int) $row->n;
+			} else {
+				$out['waiting'] += (int) $row->n;
+			}
+		}
+		return $out;
+	}
 
 	/**
 	 * Switched on in Settings → Plugins, and a private bucket is set up.

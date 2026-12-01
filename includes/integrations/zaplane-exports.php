@@ -38,6 +38,14 @@ final class ZaplaneExports extends Integration {
 		return [];
 	}
 
+	public function menu_slug(): string {
+		return 'zaplane';
+	}
+
+	public function request_marker(): string {
+		return 'zaplane';
+	}
+
 	public function register_context(): void {
 		Contexts::register( self::KEY, [
 			'label'       => __( 'CSV exports', 'gemoffload' ),

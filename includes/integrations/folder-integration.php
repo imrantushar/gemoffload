@@ -120,10 +120,56 @@ abstract class FolderIntegration extends Integration {
 		}
 	}
 
-	public function reconcile_own_files(): void {
-		if ( $this->enabled() ) {
-			$this->retry_removals();
+	/** @var array<int,string>|null per-request cache of own_files() */
+	private ?array $own = null;
+
+	/**
+	 * The files on this server that belong in the cloud.
+	 *
+	 * @return array<int,string> source ID => path
+	 */
+	protected function own_files(): array {
+		return [];
+	}
+
+	public function missing(): array {
+		if ( ! $this->enabled() ) {
+			return [];
 		}
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- GemOffload's own table.
+		$known     = array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( 'SELECT source_id FROM %i WHERE source_type = %s', ItemRepository::table(), $this->key() ) ) );
+		$this->own = null;
+		$ids       = array_diff( array_keys( $this->files() ), $known );
+
+		return array_map( function ( $id ) {
+			return [ 'own', (int) $id ];
+		}, array_values( array_reverse( $ids ) ) );
+	}
+
+	public function move_file( array $file ): void {
+		$path = 'own' === $file[0] ? ( $this->files()[ (int) $file[1] ] ?? '' ) : '';
+		if ( '' !== $path ) {
+			$this->store( (int) $file[1], $path );
+		}
+	}
+
+	/** @return array<int,string> own_files() that exist, read once per request */
+	private function files(): array {
+		if ( null === $this->own ) {
+			$this->own = array_filter( $this->own_files(), 'is_file' );
+		}
+		return $this->own;
+	}
+
+	public function reconcile_own_files(): void {
+		if ( ! $this->enabled() ) {
+			return;
+		}
+		foreach ( $this->own_files() as $id => $path ) {
+			$this->store( (int) $id, $path );
+		}
+		$this->retry_removals();
 	}
 
 	/**

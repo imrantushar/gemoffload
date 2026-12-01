@@ -22,6 +22,14 @@ final class GemBoards extends FolderIntegration {
 		return __( 'Task attachments', 'gemoffload' );
 	}
 
+	public function menu_slug(): string {
+		return 'gemboards-settings';
+	}
+
+	public function request_marker(): string {
+		return 'gemboards';
+	}
+
 	protected function product(): string {
 		return 'GemBoards';
 	}
@@ -73,25 +81,51 @@ final class GemBoards extends FolderIntegration {
 		) );
 	}
 
+	protected function own_files(): array {
+		$out = [];
+		foreach ( $this->rows() as $row ) {
+			$path = self::path_for_url( (string) $row->file_url );
+			if ( '' !== $path ) {
+				$out[ (int) $row->id ] = $path;
+			}
+		}
+		return $out;
+	}
+
 	public function reconcile_own_files(): void {
-		global $wpdb;
-		if ( ! $this->enabled() || $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $this->table() ) ) !== $this->table() ) {
+		if ( ! $this->enabled() || ! $this->has_table() ) {
 			return;
 		}
-		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id, file_url FROM %i', $this->table() ) );
-		$ids  = [];
-		foreach ( (array) $rows as $row ) {
-			$ids[] = (int) $row->id;
-			$this->store( (int) $row->id, self::path_for_url( (string) $row->file_url ) );
-		}
-		$this->retry_removals();
+		parent::reconcile_own_files();
+		$this->forget_orphans();
+	}
 
-		// Cards deleted with their attachments fire no hook.
+	public function pick_up( int $limit ): void {
+		parent::pick_up( $limit );
+		if ( $this->enabled() && $this->has_table() ) {
+			$this->forget_orphans();
+		}
+	}
+
+	/** Cards and boards deleted with their attachments fire no hook. */
+	private function forget_orphans(): void {
+		$ids = array_map( 'intval', array_column( $this->rows(), 'id' ) );
 		foreach ( $this->stored_items() as $item ) {
 			if ( ! in_array( $item->source_id, $ids, true ) ) {
 				Manager::queue_delete_object( $item );
 			}
 		}
+	}
+
+	/** @return object[] id and file_url of every task attachment */
+	private function rows(): array {
+		global $wpdb;
+		return $this->has_table() ? (array) $wpdb->get_results( $wpdb->prepare( 'SELECT id, file_url FROM %i', $this->table() ) ) : [];
+	}
+
+	private function has_table(): bool {
+		global $wpdb;
+		return $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $this->table() ) ) === $this->table();
 	}
 
 	private function table(): string {

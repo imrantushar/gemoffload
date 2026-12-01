@@ -21,6 +21,14 @@ final class ZaplaneInbox extends FolderIntegration {
 		return __( 'Inbox attachments', 'gemoffload' );
 	}
 
+	public function menu_slug(): string {
+		return 'zaplane';
+	}
+
+	public function request_marker(): string {
+		return 'zaplane';
+	}
+
 	protected function product(): string {
 		return 'Zaplane';
 	}
@@ -56,18 +64,19 @@ final class ZaplaneInbox extends FolderIntegration {
 		return $user_id > 0 && user_can( $user_id, 'manage_options' );
 	}
 
-	public function reconcile_own_files(): void {
+	protected function own_files(): array {
 		$root = trailingslashit( wp_get_upload_dir()['basedir'] ) . self::FOLDER;
-		if ( ! $this->enabled() || ! is_dir( $root ) ) {
-			return;
+		if ( ! is_dir( $root ) ) {
+			return [];
 		}
+		$out = [];
 		foreach ( new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $root, \FilesystemIterator::SKIP_DOTS ) ) as $file ) {
 			$path = wp_normalize_path( $file->getPathname() );
 			if ( $file->isFile() && self::is_inbox_file( $path ) ) {
-				$this->store( self::id_for_path( $path ), $path );
+				$out[ self::id_for_path( $path ) ] = $path;
 			}
 		}
-		$this->retry_removals();
+		return $out;
 	}
 
 	private static function is_inbox_file( string $path ): bool {
