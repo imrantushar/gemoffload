@@ -2,6 +2,7 @@
 namespace GemOffload\Integrations;
 
 use GemOffload\Contexts;
+use GemOffload\Utils\Conflicts;
 use GemOffload\Settings;
 use GemOffload\Media\MediaHooks;
 
@@ -113,7 +114,9 @@ abstract class Integration {
 	 * @param int[] $attachment_ids
 	 */
 	public function protect( array $attachment_ids ): void {
-		if ( ! $this->enabled() ) {
+		// Another offload plugin owns the media library: moving files would
+		// have two plugins working on the same ones.
+		if ( ! $this->enabled() || Conflicts::media_blocked() ) {
 			return;
 		}
 		foreach ( array_unique( array_filter( array_map( 'intval', $attachment_ids ) ) ) as $id ) {

@@ -398,6 +398,10 @@ final class MediaHooks {
 	 * private bucket (uploaded, checked, then removed from the public one).
 	 */
 	public static function claim( int $attachment_id, string $by ): void {
+		if ( Conflicts::media_blocked() ) {
+			return;
+		}
+
 		if ( ! Settings::has_private_bucket() ) {
 			return;
 		}
