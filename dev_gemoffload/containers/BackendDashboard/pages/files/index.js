@@ -4,6 +4,7 @@ import { __, sprintf } from '@wordpress/i18n';
 import { AlertTriangle, ExternalLink, FileText, Globe, Lock, RotateCcw, Search, Pencil } from 'lucide-react';
 import PageLayout from '@GOSComponents/PageLayout';
 import StatusPill from '@GOSComponents/StatusPill';
+import BackupNotice from '@GOSComponents/BackupNotice';
 import Pagination from '@GOSComponents/Pagination';
 import ConfirmModal from '@GOSComponents/ConfirmModal';
 import Tooltip from '@GOSComponents/Tooltip';
@@ -112,6 +113,7 @@ export default function Files() {
 				</div>
 			}
 		>
+			<BackupNotice className="mb-6" />
 			<div className="gemoffload-card overflow-hidden">
 				<div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--gemoffload-border-color)] px-4 py-3">
 					<div className="gemoffload-tabs">

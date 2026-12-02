@@ -2,6 +2,7 @@ import React from 'react';
 import { __, sprintf } from '@wordpress/i18n';
 import GOSToggle from '@GOSComponents/GOSToggle';
 import GOSAlert from '@GOSComponents/GOSAlert';
+import BackupNotice from '@GOSComponents/BackupNotice';
 import StatusPill from '@GOSComponents/StatusPill';
 import { SettingRow, SettingsGroup, slug } from './common';
 
@@ -41,7 +42,7 @@ const Bucket = ( { visibility } ) => (
  * One card for each active product that stores files through GemOffload, with
  * a main switch and that product's own kinds of file.
  */
-const ProductsTab = ( { form, meta, setSetting } ) => {
+const ProductsTab = ( { form, meta, setSetting, onOpenBackups } ) => {
 	const overrides = form.settings.contexts || {};
 	const own = meta.contexts.filter( ( c ) => c.source === OWN );
 
@@ -87,6 +88,8 @@ const ProductsTab = ( { form, meta, setSetting } ) => {
 
 	return (
 		<>
+			<BackupNotice onOpenBackups={ onOpenBackups } />
+
 			{ meta.private_bucket?.exposed && (
 				<GOSAlert type="error">{ __( 'The private bucket is publicly readable, so no private files are uploaded. Block public access, then test the connection.', 'gemoffload' ) }</GOSAlert>
 			) }

@@ -4,6 +4,7 @@ import { __, sprintf } from '@wordpress/i18n';
 import { CheckCircle2, XCircle, PlugZap, Loader2, Eye, EyeOff, RefreshCw } from 'lucide-react';
 import GOSToggle from '@GOSComponents/GOSToggle';
 import GOSAlert from '@GOSComponents/GOSAlert';
+import BackupNotice from '@GOSComponents/BackupNotice';
 import { API, namespace, errorMessage, notify } from '@GOSUtils/helper';
 import CodeBlock from '@GOSComponents/CodeBlock';
 import { SettingRow, SettingsGroup, defines } from './common';
@@ -93,7 +94,7 @@ const TestResult = ( { result } ) => {
 	);
 };
 
-const ConnectionTab = ( { form, meta, setSetting, setCredential, setProvider, isDirty } ) => {
+const ConnectionTab = ( { form, meta, setSetting, setCredential, setProvider, isDirty, onOpenBackups } ) => {
 	const dispatch = useDispatch();
 	const [ testing, setTesting ] = useState( false );
 	const [ results, setResults ] = useState( null );
@@ -165,6 +166,8 @@ const ConnectionTab = ( { form, meta, setSetting, setCredential, setProvider, is
 
 	return (
 		<>
+			<BackupNotice title={ __( 'Set up backups before you connect', 'gemoffload' ) } onOpenBackups={ onOpenBackups } />
+
 			<SettingsGroup id="cloud-storage">
 				<SettingRow
 					label={ __( 'Cloud storage', 'gemoffload' ) }

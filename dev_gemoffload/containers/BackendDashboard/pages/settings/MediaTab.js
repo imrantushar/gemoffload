@@ -2,14 +2,17 @@ import React from 'react';
 import { __, sprintf } from '@wordpress/i18n';
 import GOSToggle from '@GOSComponents/GOSToggle';
 import GOSAlert from '@GOSComponents/GOSAlert';
+import BackupNotice from '@GOSComponents/BackupNotice';
 import { Lock } from 'lucide-react';
 import { ChoiceCard, SettingRow, SettingsGroup } from './common';
 
-const MediaTab = ( { form, meta, setSetting } ) => {
+const MediaTab = ( { form, meta, setSetting, onOpenBackups } ) => {
 	const s = form.settings;
 
 	return (
 		<>
+			<BackupNotice onOpenBackups={ onOpenBackups } />
+
 			{ meta.conflicts?.length > 0 && (
 				<GOSAlert type="warning" title={ __( 'Media offload is off', 'gemoffload' ) }>
 					{ sprintf(

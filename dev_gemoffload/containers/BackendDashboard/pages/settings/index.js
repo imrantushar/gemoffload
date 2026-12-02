@@ -4,6 +4,7 @@ import { __ } from '@wordpress/i18n';
 import { Cloud, Image, ShieldCheck, Layers, Palette, DatabaseBackup } from 'lucide-react';
 import PageLayout from '@GOSComponents/PageLayout';
 import NavigationBlocker from '@GOSComponents/NavigationBlocker';
+import BackupConfirm from '@GOSComponents/BackupConfirm';
 import { getSettings, saveSettings } from '@GOSRedux/Slices/settingSlice/settingSlice';
 import { getStatus } from '@GOSRedux/Slices/statusSlice/statusSlice';
 import { useQuery } from '@GOSUtils/helper';
@@ -170,6 +171,8 @@ export default function Settings() {
 	const query = useQuery();
 	const [ activeTab, setActiveTab ] = useState( query.get( 'tab' ) || 'connection' );
 	const [ form, setForm ] = useState( data ? toForm( data ) : null );
+	// Set when the server holds a save back until there is a recent backup.
+	const [ backupAsk, setBackupAsk ] = useState( null );
 	const saved = useRef( data ? JSON.stringify( toForm( data ) ) : '' );
 
 	useEffect( () => {
@@ -191,21 +194,33 @@ export default function Settings() {
 
 	const isDirty = !! form && JSON.stringify( withActiveProfile( form ) ) !== JSON.stringify( withActiveProfile( JSON.parse( saved.current ) ) );
 
-	const handleSave = async () => {
-		const res = await dispatch( saveSettings( withActiveProfile( form ) ) );
-		if ( ! res.error ) {
-			dispatch( getStatus() );
+	const handleSave = async ( acknowledge = false ) => {
+		const res = await dispatch( saveSettings( { ...withActiveProfile( form ), ...( acknowledge ? { acknowledge_backup: true } : {} ) } ) );
+		if ( res.error ) {
+			// Not an error: connecting or moving files needs a backup first.
+			if ( res.payload?.code === 'gemoffload_backup_needed' ) {
+				setBackupAsk( res.payload );
+			}
+			return;
 		}
+		setBackupAsk( null );
+		dispatch( getStatus() );
 	};
 
 	// Always visible so it can be found; disabled until something changes.
 	const saveButton = (
-		<button type="button" className="gemoffload-btn gemoffload-btn--primary" onClick={ handleSave } disabled={ ! isDirty || saving }>
+		<button type="button" className="gemoffload-btn gemoffload-btn--primary" onClick={ () => handleSave() } disabled={ ! isDirty || saving }>
 			{ saving ? __( 'Saving…', 'gemoffload' ) : __( 'Save changes', 'gemoffload' ) }
 		</button>
 	);
 
-	const tabProps = { form, meta: data, setSetting, setCredential, setProvider, isDirty, saving, onSave: handleSave };
+	// Choosing a section from the sidebar starts it at the top.
+	const selectTab = ( key ) => {
+		setActiveTab( key );
+		window.scrollTo( { top: 0 } );
+	};
+
+	const tabProps = { form, meta: data, setSetting, setCredential, setProvider, isDirty, saving, onSave: () => handleSave(), onOpenBackups: () => selectTab( 'backups' ) };
 
 	// A search result: open its section, then scroll to the setting and flash it.
 	const [ jump, setJump ] = useState( null );
@@ -228,17 +243,22 @@ export default function Settings() {
 		return () => window.clearTimeout( timer );
 	}, [ jump ] );
 
-	// Choosing a section from the sidebar starts it at the top.
-	const selectTab = ( key ) => {
-		setActiveTab( key );
-		window.scrollTo( { top: 0 } );
-	};
-
 	const current = tab( activeTab ) || TABS[ 0 ];
 
 	return (
 		<PageLayout title={ __( 'Settings', 'gemoffload' ) } bare>
 			<NavigationBlocker when={ isDirty && ! saving } />
+			<BackupConfirm
+				open={ !! backupAsk }
+				backup={ backupAsk?.backup }
+				what={ __( 'Saving these settings switches cloud storage on, or starts moving or removing files on this server.', 'gemoffload' ) }
+				onConfirm={ () => handleSave( true ) }
+				onClose={ () => setBackupAsk( null ) }
+				onOpenBackups={ () => {
+					setBackupAsk( null );
+					selectTab( 'backups' );
+				} }
+			/>
 			<div className="gemoffload-settings-shell">
 				<SettingsSidebar groups={ GROUPS } active={ activeTab } onSelect={ selectTab } entries={ searchEntries( data ) } onJump={ goTo } />
 				<div className="gemoffload-settings-main">
