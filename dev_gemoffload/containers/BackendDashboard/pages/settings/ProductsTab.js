@@ -3,7 +3,7 @@ import { __, sprintf } from '@wordpress/i18n';
 import GOSToggle from '@GOSComponents/GOSToggle';
 import GOSAlert from '@GOSComponents/GOSAlert';
 import StatusPill from '@GOSComponents/StatusPill';
-import { SectionTitle } from './common';
+import { SettingRow, SettingsGroup, slug } from './common';
 
 // PHP sends an empty map as [].
 const asMap = ( value ) => ( value && ! Array.isArray( value ) ? value : {} );
@@ -35,19 +35,6 @@ const rowsFor = ( contexts, overrides ) =>
 
 const Bucket = ( { visibility } ) => (
 	<StatusPill status={ visibility === 'private' ? 'warning' : 'ok' } label={ visibility === 'private' ? __( 'Private bucket', 'gemoffload' ) : __( 'Public bucket', 'gemoffload' ) } />
-);
-
-const Row = ( { label, description, checked, onChange, extra } ) => (
-	<div className="flex items-center justify-between gap-4 px-4 py-3">
-		<div className="min-w-0 max-w-[520px]">
-			<div className="text-[13px] font-medium">{ label }</div>
-			{ description && <p className="mt-0.5 text-[12px] text-[var(--gemoffload-font-secondary-color)]">{ description }</p> }
-		</div>
-		<div className="flex items-center gap-4">
-			{ extra }
-			<GOSToggle size="sm" checked={ !! checked } onChange={ onChange } label={ label } />
-		</div>
-	</div>
 );
 
 /**
@@ -99,12 +86,7 @@ const ProductsTab = ( { form, meta, setSetting } ) => {
 	const needsPrivate = meta.contexts.some( ( c ) => c.source !== OWN && c.visibility === 'private' );
 
 	return (
-		<div className="flex flex-col gap-6">
-			<SectionTitle
-				title={ __( 'Plugins', 'gemoffload' ) }
-				description={ __( 'GemOffload finds the active plugins it supports and lists what each one stores. Switching something off keeps new files where they are. Files already private stay private.', 'gemoffload' ) }
-			/>
-
+		<>
 			{ meta.private_bucket?.exposed && (
 				<GOSAlert type="error">{ __( 'The private bucket is publicly readable, so no private files are uploaded. Block public access, then test the connection.', 'gemoffload' ) }</GOSAlert>
 			) }
@@ -135,49 +117,59 @@ const ProductsTab = ( { form, meta, setSetting } ) => {
 				const single = rows.length === 1 && ! rows[ 0 ].kind;
 
 				return (
-					<div key={ product } className="overflow-hidden rounded-[8px] border border-[var(--gemoffload-border-color)]">
-						<div className="flex flex-wrap items-center justify-between gap-4 p-4">
-							<div className="min-w-0 max-w-[520px]">
-								<div className="text-[14px] font-semibold">{ product }</div>
-								<p className="mt-1 text-[13px] text-[var(--gemoffload-font-secondary-color)]">
-									{ ! anyOn
-										? __( 'Off', 'gemoffload' )
-										: single
-											? rows[ 0 ].description || rows[ 0 ].label
-											: /* translators: 1: file types switched on, 2: all file types */
-											sprintf( __( '%1$d of %2$d file types on', 'gemoffload' ), onCount, rows.length ) }
-								</p>
-							</div>
-							<div className="flex items-center gap-4">
-								{ single && <Bucket visibility={ rows[ 0 ].context.visibility } /> }
+					<SettingsGroup
+						key={ product }
+						id={ `product-${ slug( product ) }` }
+						title={ product }
+						description={
+							! anyOn
+								? __( 'Off', 'gemoffload' )
+								: single
+									? null
+									: /* translators: 1: file types switched on, 2: all file types */
+									  sprintf( __( '%1$d of %2$d file types on', 'gemoffload' ), onCount, rows.length )
+						}
+					>
+						{ single ? (
+							<SettingRow label={ rows[ 0 ].label } description={ rows[ 0 ].description }>
+								<Bucket visibility={ rows[ 0 ].context.visibility } />
 								<GOSToggle checked={ anyOn } onChange={ ( v ) => setProduct( contexts, v ) } label={ product } />
-							</div>
-						</div>
-						{ ! single && (
-							<details className="border-t border-[var(--gemoffload-border-color)]">
-								<summary className="cursor-pointer px-4 py-2.5 text-[13px] font-medium">{ __( 'File types', 'gemoffload' ) }</summary>
-								<div className="flex flex-col divide-y divide-[var(--gemoffload-border-color)] bg-[var(--gemoffload-secondary-color)]">
-									{ rows.map( ( row ) => (
-										<Row key={ row.id } label={ row.label } description={ row.description } checked={ row.on } onChange={ ( v ) => setRow( row, v, contexts ) } extra={ <Bucket visibility={ row.context.visibility } /> } />
-									) ) }
-								</div>
-							</details>
+							</SettingRow>
+						) : (
+							<>
+								<SettingRow
+									label={ sprintf(
+										/* translators: %s: plugin name */
+										__( 'Store %s files through GemOffload', 'gemoffload' ),
+										product
+									) }
+									description={ __( 'The main switch for this plugin. Turning it off keeps new files where they are.', 'gemoffload' ) }
+								>
+									<GOSToggle checked={ anyOn } onChange={ ( v ) => setProduct( contexts, v ) } label={ product } />
+								</SettingRow>
+								{ rows.map( ( row ) => (
+									<SettingRow key={ row.id } label={ row.label } description={ row.description }>
+										<Bucket visibility={ row.context.visibility } />
+										<GOSToggle size="sm" checked={ !! row.on } onChange={ ( v ) => setRow( row, v, contexts ) } label={ row.label } />
+									</SettingRow>
+								) ) }
+							</>
 						) }
-					</div>
+					</SettingsGroup>
 				);
 			} ) }
 
 			{ own.length > 0 && (
-				<div>
-					<SectionTitle title={ __( 'Media library', 'gemoffload' ) } />
-					<div className="flex flex-col divide-y divide-[var(--gemoffload-border-color)] rounded-[8px] border border-[var(--gemoffload-border-color)]">
-						{ own.map( ( context ) => (
-							<Row key={ context.key } label={ context.label } description={ context.description } checked={ stored( context ).enabled } onChange={ ( v ) => setContext( context, { enabled: v } ) } extra={ <Bucket visibility={ context.visibility } /> } />
-						) ) }
-					</div>
-				</div>
+				<SettingsGroup id="media-contexts" title={ __( 'Media library', 'gemoffload' ) }>
+					{ own.map( ( context ) => (
+						<SettingRow key={ context.key } label={ context.label } description={ context.description }>
+							<Bucket visibility={ context.visibility } />
+							<GOSToggle checked={ stored( context ).enabled } onChange={ ( v ) => setContext( context, { enabled: v } ) } label={ context.label } />
+						</SettingRow>
+					) ) }
+				</SettingsGroup>
 			) }
-		</div>
+		</>
 	);
 };
 

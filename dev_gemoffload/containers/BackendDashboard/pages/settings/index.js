@@ -13,16 +13,52 @@ import MediaTab from './MediaTab';
 import SecurityTab from './SecurityTab';
 import ProductsTab from './ProductsTab';
 import BackupsTab from './backups';
-import { ChoiceCard, SectionTitle } from './common';
+import SettingsSidebar from './SettingsSidebar';
+import { ChoiceCard, SettingRow, SettingsGroup, SettingsPanel, slug } from './common';
 
 const TABS = [
-	{ key: 'connection', label: __( 'Connection', 'gemoffload' ), icon: Cloud },
-	{ key: 'media', label: __( 'Media library', 'gemoffload' ), icon: Image },
-	{ key: 'security', label: __( 'Security', 'gemoffload' ), icon: ShieldCheck },
-	{ key: 'contexts', label: __( 'Plugins', 'gemoffload' ), icon: Layers },
-	{ key: 'backups', label: __( 'Backups', 'gemoffload' ), icon: DatabaseBackup },
-	{ key: 'appearance', label: __( 'Appearance', 'gemoffload' ), icon: Palette },
+	{ key: 'connection', label: __( 'Connection', 'gemoffload' ), icon: Cloud, description: __( 'Where your files are stored, and the keys that let this site use it.', 'gemoffload' ) },
+	{ key: 'media', label: __( 'Media library', 'gemoffload' ), icon: Image, description: __( 'How the media library uses the cloud.', 'gemoffload' ) },
+	{ key: 'contexts', label: __( 'Plugins', 'gemoffload' ), icon: Layers, description: __( 'GemOffload finds the active plugins it supports and lists what each one stores. Switching something off keeps new files where they are. Files already private stay private.', 'gemoffload' ) },
+	{ key: 'security', label: __( 'Security', 'gemoffload' ), icon: ShieldCheck, description: __( 'Signed links and how private files are delivered.', 'gemoffload' ) },
+	{ key: 'backups', label: __( 'Backups', 'gemoffload' ), icon: DatabaseBackup, description: __( 'Back up this site to storage of your own and restore it.', 'gemoffload' ) },
+	{ key: 'appearance', label: __( 'Appearance', 'gemoffload' ), icon: Palette, description: __( 'How these screens look.', 'gemoffload' ) },
 ];
+
+const tab = ( key ) => TABS.find( ( t ) => t.key === key );
+
+// The sidebar's groups, in order.
+const GROUPS = [
+	{ key: 'storage', label: __( 'Storage', 'gemoffload' ), tabs: [ tab( 'connection' ), tab( 'media' ), tab( 'contexts' ) ] },
+	{ key: 'protection', label: __( 'Protection', 'gemoffload' ), tabs: [ tab( 'security' ), tab( 'backups' ) ] },
+	{ key: 'preferences', label: __( 'Preferences', 'gemoffload' ), tabs: [ tab( 'appearance' ) ] },
+];
+
+/**
+ * What "Find a setting" can reach. `id` is the anchor the group or row carries
+ * (gos-setting-<id>); `keywords` are other words someone might type.
+ */
+const searchEntries = ( meta ) => {
+	const products = [ ...new Set( ( meta?.contexts || [] ).filter( ( c ) => c.source !== 'GemOffload' ).map( ( c ) => c.product ) ) ];
+	return [
+		{ id: 'cloud-storage', tab: 'connection', label: __( 'Cloud storage on or off', 'gemoffload' ), keywords: 'switch enable disable' },
+		{ id: 'provider', tab: 'connection', label: __( 'Provider', 'gemoffload' ), keywords: 'cloudflare r2 amazon s3 wasabi backblaze minio digitalocean custom' },
+		{ id: 'endpoint', tab: 'connection', label: __( 'Endpoint, region and jurisdiction', 'gemoffload' ), keywords: 'url path style' },
+		{ id: 'access-key', tab: 'connection', label: __( 'Account ID, access key and secret', 'gemoffload' ), keywords: 'token credentials password wp-config database account' },
+		{ id: 'buckets', tab: 'connection', label: __( 'Buckets and public URL', 'gemoffload' ), keywords: 'public private cdn domain r2.dev' },
+		{ id: 'test', tab: 'connection', label: __( 'Test connection', 'gemoffload' ), keywords: 'probe check' },
+		{ id: 'offload-new', tab: 'media', label: __( 'Offload new uploads', 'gemoffload' ), keywords: 'upload automatic' },
+		{ id: 'local-files', tab: 'media', label: __( 'Local files', 'gemoffload' ), keywords: 'keep remove delete copies sizes disk space offload sync mode' },
+		{ id: 'path-prefix', tab: 'media', label: __( 'Path prefix', 'gemoffload' ), keywords: 'folder uploads' },
+		...products.map( ( product ) => ( { id: `product-${ slug( product ) }`, tab: 'contexts', label: product, keywords: 'plugin files integration' } ) ),
+		{ id: 'media-contexts', tab: 'contexts', label: __( 'Media library files, public and private', 'gemoffload' ), keywords: 'private media' },
+		{ id: 'signed-ttl', tab: 'security', label: __( 'Signed URL lifetime', 'gemoffload' ), keywords: 'expire expiry link time seconds' },
+		{ id: 'private-delivery', tab: 'security', label: __( 'Private file delivery', 'gemoffload' ), keywords: 'redirect stream download' },
+		{ id: 'secrets', tab: 'connection', label: __( 'How secrets are kept', 'gemoffload' ), keywords: 'wp-config encryption key constant define' },
+		{ id: 'backups', tab: 'backups', label: __( 'Backups', 'gemoffload' ), keywords: 'schedule restore destination google drive dropbox ftp sftp' },
+		{ id: 'theme', tab: 'appearance', label: __( 'Default theme', 'gemoffload' ), keywords: 'light dark mode' },
+	];
+};
 
 // PHP sends an empty map as [], and an array drops string keys when saved.
 const asMap = ( value ) => ( value && ! Array.isArray( value ) ? value : {} );
@@ -113,13 +149,18 @@ const AppearanceTab = ( { form, setSetting } ) => {
 		set( value );
 	};
 	return (
-		<div className="flex flex-col gap-4">
-			<SectionTitle title={ __( 'Default theme', 'gemoffload' ) } description={ __( 'The mode these screens open in. Each person can still switch with the button in the top bar.', 'gemoffload' ) } />
-			<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-				<ChoiceCard name="theme" value="light" checked={ mode === 'light' } onChange={ choose } title={ __( 'Light', 'gemoffload' ) } description={ __( 'White surfaces, the WordPress admin look.', 'gemoffload' ) } />
-				<ChoiceCard name="theme" value="dark" checked={ mode === 'dark' } onChange={ choose } title={ __( 'Dark', 'gemoffload' ) } description={ __( 'Dark surfaces, easier at night.', 'gemoffload' ) } />
-			</div>
-		</div>
+		<SettingsGroup id="theme">
+			<SettingRow
+				stacked
+				label={ __( 'Default theme', 'gemoffload' ) }
+				description={ __( 'The mode these screens open in. Each person can still switch with the button in the top bar.', 'gemoffload' ) }
+			>
+				<div className="grid w-full grid-cols-1 gap-3 md:grid-cols-2">
+					<ChoiceCard name="theme" value="light" checked={ mode === 'light' } onChange={ choose } title={ __( 'Light', 'gemoffload' ) } description={ __( 'White surfaces, the WordPress admin look.', 'gemoffload' ) } />
+					<ChoiceCard name="theme" value="dark" checked={ mode === 'dark' } onChange={ choose } title={ __( 'Dark', 'gemoffload' ) } description={ __( 'Dark surfaces, easier at night.', 'gemoffload' ) } />
+				</div>
+			</SettingRow>
+		</SettingsGroup>
 	);
 };
 
@@ -166,48 +207,59 @@ export default function Settings() {
 
 	const tabProps = { form, meta: data, setSetting, setCredential, setProvider, isDirty, saving, onSave: handleSave };
 
-	return (
-		<PageLayout title={ __( 'Settings', 'gemoffload' ) } actions={ activeTab === 'backups' ? null : saveButton }>
-			<NavigationBlocker when={ isDirty && ! saving } />
-			{ ! form ? (
-				<div className="flex flex-col gap-6 md:flex-row">
-					<div className="gemoffload-skeleton h-[240px] w-full md:w-[220px]" />
-					<div className="gemoffload-skeleton h-[480px] flex-1" />
-				</div>
-			) : (
-				<div className="flex flex-col gap-6 md:flex-row">
-					<nav className="w-full shrink-0 self-start rounded-lg border border-[var(--gemoffload-border-color)] bg-[var(--gemoffload-background)] p-2 md:sticky md:top-[120px] md:w-[220px]">
-						<div className="flex flex-row gap-1 overflow-x-auto md:flex-col">
-							{ TABS.map( ( tab ) => {
-								const Icon = tab.icon;
-								const active = activeTab === tab.key;
-								return (
-									<button
-										key={ tab.key }
-										type="button"
-										onClick={ () => setActiveTab( tab.key ) }
-										className={ `flex items-center gap-2.5 whitespace-nowrap rounded-[6px] px-3 py-2.5 text-left text-[14px] font-medium transition-colors ${
-											active ? 'bg-[var(--gemoffload-second-primary)] text-[var(--gemoffload-primary)]' : 'text-[var(--gemoffload-font-secondary-color)] hover:bg-[var(--gemoffload-secondary-color)]'
-										}` }
-									>
-										<Icon size={ 16 } />
-										{ tab.label }
-									</button>
-								);
-							} ) }
-						</div>
-					</nav>
+	// A search result: open its section, then scroll to the setting and flash it.
+	const [ jump, setJump ] = useState( null );
+	const goTo = ( entry ) => {
+		setActiveTab( entry.tab );
+		setJump( { id: entry.id, at: Date.now() } );
+	};
+	useEffect( () => {
+		if ( ! jump ) {
+			return undefined;
+		}
+		const timer = window.setTimeout( () => {
+			const el = document.getElementById( `gos-setting-${ jump.id }` );
+			if ( el ) {
+				el.scrollIntoView( { behavior: 'smooth', block: 'start' } );
+				el.classList.add( 'gemoffload-flash' );
+				window.setTimeout( () => el.classList.remove( 'gemoffload-flash' ), 1700 );
+			}
+		}, 60 );
+		return () => window.clearTimeout( timer );
+	}, [ jump ] );
 
-					<div className="min-w-0 max-w-[880px] flex-1 rounded-lg border border-[var(--gemoffload-border-color)] bg-[var(--gemoffload-background)] p-6">
-						{ activeTab === 'connection' && <ConnectionTab { ...tabProps } /> }
-						{ activeTab === 'media' && <MediaTab { ...tabProps } /> }
-						{ activeTab === 'security' && <SecurityTab { ...tabProps } /> }
-						{ activeTab === 'contexts' && <ProductsTab { ...tabProps } /> }
-					{ activeTab === 'backups' && <BackupsTab { ...tabProps } /> }
-						{ activeTab === 'appearance' && <AppearanceTab { ...tabProps } /> }
-					</div>
+	// Choosing a section from the sidebar starts it at the top.
+	const selectTab = ( key ) => {
+		setActiveTab( key );
+		window.scrollTo( { top: 0 } );
+	};
+
+	const current = tab( activeTab ) || TABS[ 0 ];
+
+	return (
+		<PageLayout title={ __( 'Settings', 'gemoffload' ) } bare>
+			<NavigationBlocker when={ isDirty && ! saving } />
+			<div className="gemoffload-settings-shell">
+				<SettingsSidebar groups={ GROUPS } active={ activeTab } onSelect={ selectTab } entries={ searchEntries( data ) } onJump={ goTo } />
+				<div className="gemoffload-settings-main">
+					{ ! form ? (
+						<div className="gemoffload-skeleton mx-auto h-[480px] max-w-[1040px]" />
+					) : (
+						<SettingsPanel title={ current.label } description={ current.description } actions={ activeTab === 'backups' ? null : saveButton }>
+							{ activeTab === 'connection' && <ConnectionTab { ...tabProps } /> }
+							{ activeTab === 'media' && <MediaTab { ...tabProps } /> }
+							{ activeTab === 'security' && <SecurityTab { ...tabProps } /> }
+							{ activeTab === 'contexts' && <ProductsTab { ...tabProps } /> }
+							{ activeTab === 'backups' && (
+								<div id="gos-setting-backups">
+									<BackupsTab { ...tabProps } />
+								</div>
+							) }
+							{ activeTab === 'appearance' && <AppearanceTab { ...tabProps } /> }
+						</SettingsPanel>
+					) }
 				</div>
-			) }
+			</div>
 		</PageLayout>
 	);
 }
