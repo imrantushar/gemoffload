@@ -99,8 +99,15 @@ final class RestController {
 		return new WP_REST_Response( self::settings_payload() );
 	}
 
-	public static function save_settings( WP_REST_Request $request ): WP_REST_Response {
+	public static function save_settings( WP_REST_Request $request ) {
 		$body = (array) $request->get_json_params();
+
+		// Where the details are kept is checked before anything is written, and
+		// a stored copy is cleared once they are kept in wp-config.php.
+		$invalid = self::check_key_source( $body );
+		if ( is_wp_error( $invalid ) ) {
+			return $invalid;
+		}
 
 		if ( isset( $body['credentials'] ) && is_array( $body['credentials'] ) ) {
 			$provider = (string) ( $body['settings']['provider'] ?? Settings::get()['provider'] );
@@ -127,6 +134,94 @@ final class RestController {
 		Manager::reset_driver();
 
 		return new WP_REST_Response( self::settings_payload() );
+	}
+
+	/**
+	 * Check the choice of where the account ID and access keys are kept, the
+	 * way the choice is meant: in wp-config.php the constants have to be there,
+	 * and the stored copy is emptied so the secret isn't kept twice; in the
+	 * database the fields have to be filled in once cloud storage is on.
+	 *
+	 * Changes $body to empty the stored keys. A request that doesn't carry the
+	 * choice (an older caller) is left alone.
+	 *
+	 * @return WP_Error|null
+	 */
+	private static function check_key_source( array &$body ) {
+		$settings = isset( $body['settings'] ) && is_array( $body['settings'] ) ? $body['settings'] : [];
+		$mode     = (string) ( $settings['keys_in'] ?? '' );
+		if ( ! in_array( $mode, Settings::KEYS_IN, true ) ) {
+			return null;
+		}
+
+		$provider = (string) ( $settings['provider'] ?? Settings::get()['provider'] );
+		if ( Settings::constant_present( 'provider' ) && in_array( GEMOFFLOAD_PROVIDER, Settings::PROVIDERS, true ) ) {
+			$provider = 'wp_config' === $mode ? (string) GEMOFFLOAD_PROVIDER : $provider;
+		}
+		$provider = in_array( $provider, Settings::PROVIDERS, true ) ? $provider : 'r2';
+		$required = Settings::required_constants( $provider );
+
+		if ( 'wp_config' === $mode ) {
+			$missing = [];
+			foreach ( $required as $field ) {
+				if ( ! Settings::constant_present( $field ) ) {
+					$missing[] = Settings::CONFIG_CONSTANTS[ $field ];
+				}
+			}
+			if ( $missing ) {
+				return new WP_Error(
+					'gemoffload_config_missing',
+					sprintf(
+						/* translators: %s: constant names */
+						__( 'wp-config.php is chosen, but these constants are not defined there yet: %s. Add them, or choose Database.', 'gemoffload' ),
+						implode( ', ', $missing )
+					),
+					[ 'status' => 400, 'missing' => $missing ]
+				);
+			}
+
+			// Kept in wp-config.php: nothing of it stays in the database.
+			$body['credentials']['access_key_id']     = '';
+			$body['credentials']['secret_access_key'] = '';
+			unset( $body['credentials']['profiles'][ $provider ] );
+			$body['settings']['endpoint']['account_id'] = '';
+			unset( $body['settings']['profiles'][ $provider ]['endpoint']['account_id'] );
+			return null;
+		}
+
+		// In the database: nothing to check until cloud storage is on, so other
+		// settings can still be saved before the connection is filled in.
+		if ( empty( $settings['enabled'] ) ) {
+			return null;
+		}
+
+		$missing = [];
+		if ( in_array( 'account_id', $required, true ) && '' === preg_replace( '/[^a-f0-9]/i', '', (string) ( $settings['endpoint']['account_id'] ?? '' ) ) ) {
+			$missing[] = __( 'Account ID', 'gemoffload' );
+		}
+		$credentials = isset( $body['credentials'] ) && is_array( $body['credentials'] ) ? $body['credentials'] : [];
+		if ( '' === preg_replace( '/[^A-Za-z0-9]/', '', (string) ( $credentials['access_key_id'] ?? '' ) ) ) {
+			$missing[] = __( 'Access key ID', 'gemoffload' );
+		}
+		$posted = sanitize_text_field( (string) ( $credentials['secret_access_key'] ?? '' ) );
+		// The masked value means "keep the stored one".
+		$has_secret = '' !== $posted && ( ! Credentials::is_mask( $posted ) || '' !== Credentials::secret_for( $provider ) );
+		if ( ! $has_secret ) {
+			$missing[] = __( 'Secret access key', 'gemoffload' );
+		}
+		if ( $missing ) {
+			return new WP_Error(
+				'gemoffload_keys_missing',
+				sprintf(
+					/* translators: %s: field names */
+					__( 'The details are kept in the database, so these are needed: %s.', 'gemoffload' ),
+					implode( ', ', $missing )
+				),
+				[ 'status' => 400, 'missing' => $missing ]
+			);
+		}
+
+		return null;
 	}
 
 	private static function settings_payload(): array {
@@ -617,16 +712,27 @@ final class RestController {
 			}
 		}
 
-		$access = Credentials::access_key_id();
-		// A masked secret means the stored one of the provider on screen.
-		$secret = defined( 'GEMOFFLOAD_SECRET_ACCESS_KEY' ) ? (string) Credentials::secret() : Credentials::secret_for( (string) $settings['provider'] );
+		// The choice on screen decides where the details come from, saved or not.
+		$config = isset( $body['settings']['keys_in'] ) ? 'wp_config' === $body['settings']['keys_in'] : Settings::from_config();
+		if ( $config ) {
+			if ( Settings::constant_present( 'provider' ) && in_array( GEMOFFLOAD_PROVIDER, Settings::PROVIDERS, true ) ) {
+				$settings['provider'] = GEMOFFLOAD_PROVIDER;
+			}
+			if ( Settings::constant_present( 'account_id' ) ) {
+				$settings['endpoint']['account_id'] = preg_replace( '/[^a-f0-9]/i', '', (string) GEMOFFLOAD_ACCOUNT_ID );
+			}
+		}
 
-		if ( isset( $body['credentials'] ) && is_array( $body['credentials'] ) ) {
-			if ( ! defined( 'GEMOFFLOAD_ACCESS_KEY_ID' ) && isset( $body['credentials']['access_key_id'] ) ) {
+		$access = Credentials::access_key_id( $config );
+		// A masked secret means the stored one of the provider on screen.
+		$secret = Credentials::from_config( 'secret_access_key', $config ) ? (string) Credentials::secret( $config ) : Credentials::secret_for( (string) $settings['provider'] );
+
+		if ( ! $config && isset( $body['credentials'] ) && is_array( $body['credentials'] ) ) {
+			if ( isset( $body['credentials']['access_key_id'] ) ) {
 				$access = preg_replace( '/[^A-Za-z0-9]/', '', (string) $body['credentials']['access_key_id'] );
 			}
 			$posted = sanitize_text_field( (string) ( $body['credentials']['secret_access_key'] ?? '' ) );
-			if ( ! defined( 'GEMOFFLOAD_SECRET_ACCESS_KEY' ) && '' !== $posted && ! Credentials::is_mask( $posted ) ) {
+			if ( '' !== $posted && ! Credentials::is_mask( $posted ) ) {
 				$secret = $posted;
 			}
 		}

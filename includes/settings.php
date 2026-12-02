@@ -17,11 +17,24 @@ class Settings {
 
 	const LOCAL_FILE_LEVELS = [ 'keep', 'remove_sizes', 'remove_all' ];
 
+	/** Where the account ID and access keys are kept. */
+	const KEYS_IN = [ 'database', 'wp_config' ];
+
+	/** The wp-config.php constants of the connection. */
+	const CONFIG_CONSTANTS = [
+		'provider'          => 'GEMOFFLOAD_PROVIDER',
+		'account_id'        => 'GEMOFFLOAD_ACCOUNT_ID',
+		'access_key_id'     => 'GEMOFFLOAD_ACCESS_KEY_ID',
+		'secret_access_key' => 'GEMOFFLOAD_SECRET_ACCESS_KEY',
+	];
+
 	public static function defaults(): array {
 		return [
 			'schema_version'   => 1,
 			'enabled'          => false,
 			'provider'         => 'r2',
+			// 'database' or 'wp_config'. Chosen on the Connection screen.
+			'keys_in'          => 'database',
 			'endpoint'         => [
 				'account_id'   => '',
 				'jurisdiction' => '',
@@ -72,15 +85,67 @@ class Settings {
 		// Not a choice: always where WordPress keeps uploads (see path_prefix()).
 		$settings['path_prefix'] = self::path_prefix();
 
-		// Constants win over stored values.
-		if ( defined( 'GEMOFFLOAD_PROVIDER' ) && in_array( GEMOFFLOAD_PROVIDER, self::PROVIDERS, true ) ) {
-			$settings['provider'] = GEMOFFLOAD_PROVIDER;
-		}
-		if ( defined( 'GEMOFFLOAD_ACCOUNT_ID' ) ) {
-			$settings['endpoint']['account_id'] = (string) GEMOFFLOAD_ACCOUNT_ID;
+		$settings['keys_in'] = self::keys_in();
+
+		// Where the details are kept in wp-config.php, its constants win over
+		// stored values. Kept in the database, they are not looked at.
+		if ( self::from_config() ) {
+			if ( self::constant_present( 'provider' ) && in_array( GEMOFFLOAD_PROVIDER, self::PROVIDERS, true ) ) {
+				$settings['provider'] = GEMOFFLOAD_PROVIDER;
+			}
+			if ( self::constant_present( 'account_id' ) ) {
+				$settings['endpoint']['account_id'] = (string) GEMOFFLOAD_ACCOUNT_ID;
+			}
 		}
 
 		return $settings;
+	}
+
+	/**
+	 * Where the account ID and access keys are kept. A choice that was never
+	 * saved follows the site: wp-config.php when any of its constants is set,
+	 * so a site set up that way before this choice existed keeps working.
+	 *
+	 * Reads the option directly: get() and Credentials both ask this.
+	 */
+	public static function keys_in(): string {
+		$saved = get_option( self::OPTION, [] );
+		$value = is_array( $saved ) ? (string) ( $saved['keys_in'] ?? '' ) : '';
+		if ( in_array( $value, self::KEYS_IN, true ) ) {
+			return $value;
+		}
+		foreach ( array_keys( self::CONFIG_CONSTANTS ) as $field ) {
+			if ( self::constant_present( $field ) ) {
+				return 'wp_config';
+			}
+		}
+		return 'database';
+	}
+
+	public static function from_config(): bool {
+		return 'wp_config' === self::keys_in();
+	}
+
+	/**
+	 * Whether one wp-config.php constant exists and is not empty, whichever
+	 * way the details are kept: only PHP can see a constant, so the screen
+	 * is told rather than left to guess.
+	 *
+	 * @param string $field A key of CONFIG_CONSTANTS.
+	 */
+	public static function constant_present( string $field ): bool {
+		$name = self::CONFIG_CONSTANTS[ $field ] ?? '';
+		return '' !== $name && defined( $name ) && '' !== trim( (string) constant( $name ) );
+	}
+
+	/**
+	 * The constants the connection needs for a provider: the keys, and the
+	 * account ID for Cloudflare R2.
+	 *
+	 * @return string[] Keys of CONFIG_CONSTANTS.
+	 */
+	public static function required_constants( string $provider ): array {
+		return 'r2' === $provider ? [ 'account_id', 'access_key_id', 'secret_access_key' ] : [ 'access_key_id', 'secret_access_key' ];
 	}
 
 	public static function value( string $path, $default = null ) {
@@ -102,6 +167,7 @@ class Settings {
 		$merged  = self::merge( $current, $data );
 
 		$provider = in_array( $merged['provider'], self::PROVIDERS, true ) ? $merged['provider'] : 'r2';
+		$keys_in  = in_array( $merged['keys_in'] ?? '', self::KEYS_IN, true ) ? $merged['keys_in'] : self::keys_in();
 
 		// Every provider keeps its own connection; the active one is also
 		// the top-level endpoint and buckets the rest of the plugin reads.
@@ -114,10 +180,16 @@ class Settings {
 			}
 		}
 
+		// Kept in wp-config.php, the account ID is not also kept here.
+		if ( 'wp_config' === $keys_in ) {
+			$profiles[ $provider ]['endpoint']['account_id'] = '';
+		}
+
 		$clean = [
 			'schema_version'   => 1,
 			'enabled'          => ! empty( $merged['enabled'] ),
 			'provider'         => $provider,
+			'keys_in'          => $keys_in,
 			'endpoint'         => $profiles[ $provider ]['endpoint'],
 			'buckets'          => $profiles[ $provider ]['buckets'],
 			'profiles'         => $profiles,
