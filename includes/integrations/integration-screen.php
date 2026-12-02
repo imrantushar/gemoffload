@@ -1,6 +1,7 @@
 <?php
 namespace GemOffload\Integrations;
 
+use GemOffload\Backups\Readiness;
 use GemOffload\Contexts;
 use GemOffload\Jobs\Queue;
 use GemOffload\Manager;
@@ -118,8 +119,20 @@ final class IntegrationScreen {
 		check_admin_referer( $this->page() );
 
 		$task = isset( $_POST['task'] ) ? sanitize_key( wp_unslash( $_POST['task'] ) ) : '';
+		$on   = isset( $_POST['on'] ) ? array_map( 'sanitize_text_field', (array) wp_unslash( $_POST['on'] ) ) : [];
+
+		// Switching a file type on, or moving the files already here, starts
+		// moving data off this server: a backup comes first.
+		if ( ( 'move' === $task || ( 'save' === $task && $this->switches_on( $on ) ) ) && Readiness::guard( ! empty( $_POST['acknowledge_backup'] ) ) ) {
+			wp_safe_redirect( add_query_arg( [
+				'page' => $this->page(),
+				'done' => 'backup',
+			], admin_url( 'admin.php' ) ) );
+			exit;
+		}
+
 		if ( 'save' === $task ) {
-			$this->save( isset( $_POST['on'] ) ? array_map( 'sanitize_text_field', (array) wp_unslash( $_POST['on'] ) ) : [] );
+			$this->save( $on );
 		} elseif ( 'move' === $task ) {
 			$only = isset( $_POST['only'] ) ? sanitize_text_field( wp_unslash( $_POST['only'] ) ) : '';
 			foreach ( $this->integrations as $integration ) {
@@ -136,6 +149,31 @@ final class IntegrationScreen {
 			'done' => $task,
 		], admin_url( 'admin.php' ) ) );
 		exit;
+	}
+
+	/**
+	 * Whether the checked boxes switch on something that is off now.
+	 *
+	 * @param string[] $on Checked boxes: "context" or "context:kind".
+	 */
+	private function switches_on( array $on ): bool {
+		foreach ( $this->integrations as $integration ) {
+			foreach ( $integration->contexts() as $key ) {
+				$context = Contexts::get( $key );
+				if ( ! $context || ! empty( $context['internal'] ) ) {
+					continue;
+				}
+				$boxes = $context['kinds'] ? $context['kinds'] : [ '' => [ 'enabled' => true ] ];
+				foreach ( $boxes as $kind => $info ) {
+					$value = '' === $kind ? $key : $key . ':' . $kind;
+					$now   = $context['enabled'] && ( '' === $kind || ! empty( $info['enabled'] ) );
+					if ( ! $now && in_array( $value, $on, true ) ) {
+						return true;
+					}
+				}
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -177,6 +215,12 @@ final class IntegrationScreen {
 		if ( 'save' === ( $_GET['done'] ?? '' ) ) {
 			echo '<div class="notice notice-success"><p>' . esc_html__( 'Settings saved.', 'gemoffload' ) . '</p></div>';
 		}
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- only picks a notice.
+		if ( 'backup' === ( $_GET['done'] ?? '' ) ) {
+			echo '<div class="notice notice-error"><p><strong>' . esc_html__( 'Nothing was changed.', 'gemoffload' ) . '</strong> '
+				. esc_html( trim( Readiness::status()['reason'] . ' ' . __( 'Back up the site first, or tick the box that says you have a backup of your own.', 'gemoffload' ) ) ) . '</p></div>';
+		}
+		$this->backup_notice();
 		$this->warnings();
 
 		echo '<form method="post" action="' . esc_url( $action ) . '">';
@@ -288,6 +332,42 @@ final class IntegrationScreen {
 		if ( '' !== $only ) {
 			echo '<input type="hidden" name="only" value="' . esc_attr( $only ) . '" />';
 		}
+		$this->acknowledge( $task );
+	}
+
+	/** One look at the backup state per page. */
+	private function backup(): array {
+		static $status = null;
+		return $status ?? ( $status = Readiness::status() );
+	}
+
+	/**
+	 * Without a recent backup, moving files asks for a tick that says there is
+	 * one. Saving only needs it when it switches something on; the server
+	 * checks that, so the box there is not required.
+	 */
+	private function acknowledge( string $task ): void {
+		if ( ! in_array( $task, [ 'save', 'move' ], true ) || $this->backup()['ok'] ) {
+			return;
+		}
+		echo '<p><label><input type="checkbox" name="acknowledge_backup" value="1"' . ( 'move' === $task ? ' required' : '' ) . ' /> '
+			. esc_html( 'move' === $task
+				? __( 'I have a recent backup of my own that I can restore.', 'gemoffload' )
+				: __( 'I have a recent backup of my own that I can restore. Needed to switch a file type on.', 'gemoffload' ) )
+			. '</label></p>';
+	}
+
+	/** Shown until backups are set up. */
+	private function backup_notice(): void {
+		$status = $this->backup();
+		// Once backups are set up the page stays quiet; moving files still asks for a recent one.
+		if ( $status['set_up'] ) {
+			return;
+		}
+		$url = admin_url( 'admin.php?page=gemoffload-settings&tab=backups' );
+		echo '<div class="notice notice-warning inline"><p><strong>' . esc_html__( 'Back up this site first.', 'gemoffload' ) . '</strong> '
+			. esc_html__( 'Moving files to the cloud changes the database and can remove the copies on this server. A recent backup is how you recover if something goes wrong.', 'gemoffload' )
+			. ' ' . esc_html( $status['reason'] ) . ' <a href="' . esc_url( $url ) . '">' . esc_html__( 'Set up backups', 'gemoffload' ) . '</a></p></div>';
 	}
 
 	private function notice( string $text ): void {

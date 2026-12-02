@@ -1,6 +1,7 @@
 <?php
 namespace GemOffload\Api;
 
+use GemOffload\Backups\Readiness;
 use GemOffload\Contexts;
 use GemOffload\Http\StorageException;
 use GemOffload\Items\Item;
@@ -109,6 +110,14 @@ final class RestController {
 			return $invalid;
 		}
 
+		// Connecting, or letting the server copy go, is when a backup matters.
+		if ( self::moves_data( $body ) ) {
+			$unsafe = Readiness::guard( ! empty( $body['acknowledge_backup'] ) );
+			if ( $unsafe ) {
+				return $unsafe;
+			}
+		}
+
 		if ( isset( $body['credentials'] ) && is_array( $body['credentials'] ) ) {
 			$provider = (string) ( $body['settings']['provider'] ?? Settings::get()['provider'] );
 			$provider = in_array( $provider, Settings::PROVIDERS, true ) ? $provider : 'r2';
@@ -134,6 +143,44 @@ final class RestController {
 		Manager::reset_driver();
 
 		return new WP_REST_Response( self::settings_payload() );
+	}
+
+	/**
+	 * Whether a settings save starts moving data: it switches cloud storage on,
+	 * makes uploads give up their server copy, or switches a plugin's file type
+	 * on. Each is a change from what is saved now, so saving other settings
+	 * later is never held up.
+	 */
+	private static function moves_data( array $body ): bool {
+		$new = isset( $body['settings'] ) && is_array( $body['settings'] ) ? $body['settings'] : [];
+		$now = Settings::get();
+
+		if ( ! empty( $new['enabled'] ) && empty( $now['enabled'] ) ) {
+			return true;
+		}
+		$was = (string) ( $now['media']['local_files'] ?? 'keep' );
+		$is  = (string) ( $new['media']['local_files'] ?? $was );
+		if ( 'keep' === $was && in_array( $is, [ 'remove_sizes', 'remove_all' ], true ) ) {
+			return true;
+		}
+
+		// A plugin's file type switched on starts moving that plugin's files.
+		foreach ( (array) ( $new['contexts'] ?? [] ) as $key => $post ) {
+			$context = Contexts::get( (string) $key );
+			if ( ! $context || ! is_array( $post ) ) {
+				continue;
+			}
+			$on_now = ! empty( $context['enabled'] );
+			if ( ! empty( $post['enabled'] ) && ! $on_now ) {
+				return true;
+			}
+			foreach ( (array) ( $post['kinds'] ?? [] ) as $kind => $want ) {
+				if ( $want && ( ! $on_now || empty( $context['kinds'][ $kind ]['enabled'] ) ) && isset( $context['kinds'][ $kind ] ) ) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -236,6 +283,7 @@ final class RestController {
 				'exposed' => BucketCheck::exposed(),
 			],
 			'conflicts'   => Conflicts::active(),
+			'backup'      => Readiness::status(),
 			'site_origin' => self::origin( home_url() ),
 			'constants'   => [
 				'encryption_key' => defined( 'GEMOFFLOAD_KEY' ),
@@ -443,6 +491,7 @@ final class RestController {
 			'attachments'   => MigrateJob::count_attachments(),
 			'conflicts'     => Conflicts::active(),
 			'needs_reentry' => Credentials::needs_reentry(),
+			'backup'        => Readiness::status(),
 			'warnings'      => $warnings,
 			'bytes_label'   => Helper::format_bytes( $stats['bytes'] ),
 		] );
@@ -661,6 +710,11 @@ final class RestController {
 	public static function migration_start( WP_REST_Request $request ) {
 		if ( ! Manager::available() ) {
 			return self::unavailable();
+		}
+		// Moving every existing file is the biggest change this plugin makes.
+		$unsafe = Readiness::guard( (bool) $request->get_param( 'acknowledge_backup' ) );
+		if ( $unsafe ) {
+			return $unsafe;
 		}
 		return new WP_REST_Response( MigrateJob::start( (bool) $request->get_param( 'restart' ) ) );
 	}
