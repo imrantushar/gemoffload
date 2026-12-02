@@ -40,8 +40,10 @@ final class Plugin {
 	public function boot(): void {
 		Installer::maybe_upgrade();
 
-		// Context labels are translated, so they wait for init.
-		add_action( 'init', [ $this, 'register_contexts' ], 1 );
+		// Context labels are translated, so they wait for init. Early in init, though:
+		// StoreEngine answers a download link at init priority -1, so the products'
+		// download hooks have to be in place before that.
+		add_action( 'init', [ $this, 'register_contexts' ], -2 );
 
 		Queue::init();
 		Integrations::init();
@@ -76,7 +78,7 @@ final class Plugin {
 		Contexts::register_defaults();
 
 		/**
-		 * Fires once the storage API is ready (init, priority 1). Products
+		 * Fires once the storage API is ready (init, priority -2). Products
 		 * register their file contexts here with Manager::register_context().
 		 */
 		do_action( 'gemoffload/loaded', GEMOFFLOAD_VERSION );
