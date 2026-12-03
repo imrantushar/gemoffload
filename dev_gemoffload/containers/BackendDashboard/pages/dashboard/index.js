@@ -8,6 +8,8 @@ import StatCard from '@GOSComponents/StatCard';
 import StatusPill from '@GOSComponents/StatusPill';
 import Section from '@GOSComponents/Section';
 import GOSAlert from '@GOSComponents/GOSAlert';
+import BackupNotice from '@GOSComponents/BackupNotice';
+import { useGuardedTool } from '@GOSComponents/BackupConfirm';
 import { getStatus, runTool } from '@GOSRedux/Slices/statusSlice/statusSlice';
 import { adminPage, formatBytes, formatNumber } from '@GOSUtils/helper';
 
@@ -49,6 +51,8 @@ export default function Dashboard() {
 		dispatch( getStatus() );
 	}, [ dispatch ] );
 
+	const [ startMigration, backupDialog ] = useGuardedTool( __( 'This copies every file already in the media library to the cloud, and the original addresses are switched to it.', 'gemoffload' ) );
+
 	const stats = data?.stats;
 	const waiting = ( stats?.by_status?.pending || 0 ) + ( stats?.by_status?.uploading || 0 );
 	usePolling( !! data && ( waiting > 0 || data?.migration?.status === 'running' ) );
@@ -61,7 +65,7 @@ export default function Dashboard() {
 			type="button"
 			className="gemoffload-btn gemoffload-btn--primary"
 			disabled={ migration?.status === 'running' }
-			onClick={ () => dispatch( runTool( { path: 'migration/start' } ) ) }
+			onClick={ () => startMigration( 'migration/start' ) }
 		>
 			<CloudUpload size={ 16 } />
 			{ migration?.status === 'running' ? __( 'Offloading…', 'gemoffload' ) : __( 'Offload existing media', 'gemoffload' ) }
@@ -78,7 +82,9 @@ export default function Dashboard() {
 			description={ __( 'Media and protected files offloaded to Amazon S3 or Cloudflare R2.', 'gemoffload' ) }
 			actions={ actions }
 		>
+			{ backupDialog }
 			<div className="flex flex-col gap-6">
+				<BackupNotice />
 				{ data && ! data.configured && (
 					<GOSAlert
 						type="info"

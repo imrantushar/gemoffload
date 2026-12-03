@@ -7,6 +7,7 @@ use GemOffload\Backups\Catalog;
 use GemOffload\Backups\Config;
 use GemOffload\Backups\Crypto;
 use GemOffload\Backups\Destinations\Registry;
+use GemOffload\Backups\Documents;
 use GemOffload\Backups\Download;
 use GemOffload\Backups\Gate;
 use GemOffload\Backups\Job;
@@ -148,6 +149,8 @@ final class BackupController {
 			'types'        => Registry::catalog(),
 			'redirect_uri' => OAuth::redirect_uri(),
 			'encryption'   => Crypto::available(),
+			// How many customer documents are kept outside the website folder.
+			'documents'    => count( Documents::names() ),
 			'restore_url'  => home_url( '/?rest_route=/' . self::NS . '/restore/' ),
 			'running'      => $progress,
 			'restore'      => Restore::for_display(),

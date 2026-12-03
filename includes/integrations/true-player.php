@@ -84,6 +84,14 @@ final class TruePlayer extends Integration {
 		];
 	}
 
+	public function menu_slug(): string {
+		return 'trueplayer';
+	}
+
+	public function request_marker(): string {
+		return 'trueplayer';
+	}
+
 	public function register_context(): void {
 		Contexts::register( self::KEY, [
 			'label'       => __( 'TruePlayer videos', 'gemoffload' ),

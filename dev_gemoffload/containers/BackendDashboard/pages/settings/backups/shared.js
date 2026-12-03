@@ -10,7 +10,14 @@ export const PARTS = {
 	others: __( 'Other wp-content files', 'gemoffload' ),
 	core: __( 'WordPress core files', 'gemoffload' ),
 	config: __( 'wp-config.php and .htaccess', 'gemoffload' ),
+	documents: __( 'Point-of-sale customer documents', 'gemoffload' ),
 };
+
+/** Parts that hold secrets or identity papers, and so need encryption. */
+export const SEALED = [ 'config', 'documents' ];
+
+/** The parts to offer: customer documents only where there are some, or one is already chosen. */
+export const offeredParts = ( data, chosen ) => Object.entries( PARTS ).filter( ( [ key ] ) => 'documents' !== key || data.documents > 0 || chosen.includes( key ) );
 
 export const PHASES = {
 	database: __( 'Exporting the database', 'gemoffload' ),

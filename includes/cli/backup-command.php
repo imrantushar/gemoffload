@@ -37,7 +37,7 @@ final class BackupCommand {
 	 * ## OPTIONS
 	 *
 	 * [--components=<list>]
-	 * : database,plugins,themes,uploads,others,core,config. Default: as set in the admin.
+	 * : database,plugins,themes,uploads,others,core,config,documents. Default: as set in the admin.
 	 *
 	 * [--destinations=<ids>]
 	 * : Destination IDs. Default: every destination switched on.

@@ -75,7 +75,7 @@ class Notices {
 				esc_html( $name ),
 				esc_html( sprintf(
 					/* translators: %s: plugin names */
-					__( 'Media library offload is off because %s also rewrites media URLs. Deactivate it to use ours; plugin file contexts keep working.', 'gemoffload' ),
+					__( 'Media library offload is off because %s also rewrites media URLs. Deactivate it to use ours; files that plugins keep in the media library are not moved either. Plugins\' own folders keep working.', 'gemoffload' ),
 					implode( ', ', $conflicts )
 				) )
 			);

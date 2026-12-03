@@ -27,18 +27,35 @@ GemOffload moves your WordPress media library and protected files to cloud objec
 * Offload existing media in the background, or download everything back to the server
 * All cloud work runs in Action Scheduler jobs with retries; the queue pauses itself after repeated connection errors
 
+= Media library controls =
+"Offload now" and "Retry upload" on each file, an "Offload to cloud" bulk action, a cloud status filter, and a CSV export of failed uploads.
+
+= Image editing and optimizers =
+Earlier versions of an edited image stay stored, so "Restore original" keeps working. WebP and AVIF copies made by EWWW Image Optimizer, Imagify or Modern Image Formats are stored beside their images, and server copies of public images wait up to an hour for the optimizer to finish.
+
 = Security =
 * Secrets encrypted with libsodium, or kept out of the database entirely with wp-config.php constants
 * Private files are never public: signed links expire within minutes (at least 4 hours for video and audio, so a long lesson keeps playing)
 
 = Academy LMS =
-Detected automatically; can be switched off under Settings → Contexts. Self-hosted lesson videos and their subtitles, lesson attachments, assignment files and student submissions go to the private bucket. They open for anyone Academy lets into the lesson or assignment (enrolled, instructor, public course, preview lesson); submissions for the student and the course instructors. Course thumbnails and other images stay public.
+Detected automatically; can be switched off under Settings → Plugins. Self-hosted lesson videos and their subtitles, lesson attachments, assignment files and student submissions go to the private bucket. They open for anyone Academy lets into the lesson or assignment (enrolled, instructor, public course, preview lesson); submissions for the student and the course instructors. Course thumbnails and other images stay public.
 
 = StoreEngine =
 Detected automatically. Downloadable product files go to the private bucket. StoreEngine's download link still checks the order, permission, expiry and login, then sends the buyer to a signed link instead of reading the file from disk. A daily check (also `wp gemoffload reconcile`) keeps every product file in the right bucket.
 
 = TruePlayer =
 Detected automatically. Self-hosted videos, audio, posters and captions play from the cloud. A video set to "Private" in TruePlayer has its file and captions moved to the private bucket, and opens only for viewers TruePlayer lets play it, so a copied link doesn't work for anyone else.
+
+= ZenCommunity =
+Off until switched on. Files in private and secret groups, messages and support tickets go to the private bucket and open only for people ZenCommunity lets see them. Avatars, covers, public posts and live chat files stay on your server.
+
+= StoreEngine release, reward, return and backup files =
+Four further switches under StoreEngine, off until switched on.
+
+= QuizPress, GemBoards, aBlocks and Zaplane =
+Detected automatically and off until switched on under Settings → Plugins. QuizPress answer files open for the student, the quiz author and editors. GemBoards task attachments open for administrators and project members. aBlocks Pro form uploads open for administrators. Zaplane inbox attachments keep working for whoever has their link.
+
+For files these plugins keep outside the media library, the server copy is removed only if your web server passes a missing file's old address to WordPress, which GemOffload tests first. Use "Bring files back" before deactivating GemOffload.
 
 = Backups =
 * What: database, plugins, themes, uploads (including media removed from the server), other wp-content files, and optionally WordPress core and wp-config.php

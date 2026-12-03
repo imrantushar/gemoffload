@@ -1,12 +1,12 @@
 import React, { useRef, useState } from 'react';
-import { __, sprintf } from '@wordpress/i18n';
+import { __, _n, sprintf } from '@wordpress/i18n';
 import { DatabaseBackup, Download, FileText, Loader2, Lock, RotateCcw, ShieldCheck, Trash2, RefreshCw, Upload } from 'lucide-react';
 import GOSAlert from '@GOSComponents/GOSAlert';
 import StatusPill from '@GOSComponents/StatusPill';
 import ConfirmModal from '@GOSComponents/ConfirmModal';
 import { API, namespace, errorMessage, formatBytes, formatDateTime, formatNumber, notify } from '@GOSUtils/helper';
 import { SectionTitle } from '../common';
-import { Card, Check, PARTS, PHASES, request, toggleIn } from './shared';
+import { Card, Check, PARTS, PHASES, SEALED, offeredParts, request, toggleIn } from './shared';
 import { startRestore } from './RestorePanel';
 
 const CHUNK = 1024 * 1024;
@@ -95,10 +95,10 @@ const BackupList = ( { data, setData, dispatch, goTo } ) => {
 				<Card className="flex flex-col gap-4">
 					<SectionTitle title={ __( 'Back up now', 'gemoffload' ) } />
 					<div className="grid grid-cols-1 gap-2 md:grid-cols-3">
-						{ Object.entries( PARTS ).map( ( [ key, label ] ) => (
-							<Check key={ key } checked={ parts.includes( key ) } disabled={ 'config' === key && ! config.encryption.enabled } onChange={ ( on ) => setParts( toggleIn( parts, key, on ) ) }>
+						{ offeredParts( data, parts ).map( ( [ key, label ] ) => (
+							<Check key={ key } checked={ parts.includes( key ) } disabled={ SEALED.includes( key ) && ! config.encryption.enabled } onChange={ ( on ) => setParts( toggleIn( parts, key, on ) ) }>
 								{ label }
-								{ 'config' === key && ! config.encryption.enabled && <span className="block text-[12px] text-[var(--gemoffload-text-muted)]">{ __( 'Needs encryption', 'gemoffload' ) }</span> }
+								{ SEALED.includes( key ) && ! config.encryption.enabled && <span className="block text-[12px] text-[var(--gemoffload-text-muted)]">{ __( 'Needs encryption', 'gemoffload' ) }</span> }
 							</Check>
 						) ) }
 					</div>
@@ -114,6 +114,15 @@ const BackupList = ( { data, setData, dispatch, goTo } ) => {
 					) : (
 						<GOSAlert type="warning" action={ <button type="button" className="gemoffload-btn gemoffload-btn--sm gemoffload-btn--primary" onClick={ () => goTo( 'destinations' ) }>{ __( 'Add one', 'gemoffload' ) }</button> }>
 							{ __( 'Add a destination to store backups.', 'gemoffload' ) }
+						</GOSAlert>
+					) }
+					{ data.documents > 0 && ! config.components.includes( 'documents' ) && (
+						<GOSAlert type="warning" action={ <button type="button" className="gemoffload-btn gemoffload-btn--sm" onClick={ () => goTo( 'options' ) }>{ __( 'Include them', 'gemoffload' ) }</button> }>
+							{ sprintf(
+								/* translators: %d: number of documents */
+								_n( 'StoreEngine keeps %d customer document outside the website folder. Scheduled backups leave it out until you tick "Point-of-sale customer documents", which needs encryption.', 'StoreEngine keeps %d customer documents outside the website folder. Scheduled backups leave them out until you tick "Point-of-sale customer documents", which needs encryption.', data.documents, 'gemoffload' ),
+								data.documents
+							) }
 						</GOSAlert>
 					) }
 					{ ! config.encryption.enabled && <GOSAlert type="warning">{ __( 'Encryption is off. A backup holds every customer, order and password hash. Switch it on under "Schedule and security".', 'gemoffload' ) }</GOSAlert> }

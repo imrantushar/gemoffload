@@ -16,6 +16,7 @@ final class Queue {
 
 	const UPLOAD          = 'gemoffload/upload';
 	const REMOVE_LOCAL    = 'gemoffload/remove_local';
+	const REMOVE_ITEM     = 'gemoffload/remove_local_item';
 	const DELETE          = 'gemoffload/delete';
 	const MIGRATE         = 'gemoffload/migrate_batch';
 	const DOWNLOAD_BACK   = 'gemoffload/download_back_batch';
@@ -36,6 +37,7 @@ final class Queue {
 	public static function init(): void {
 		add_action( self::UPLOAD, [ UploadJob::class, 'run' ], 10, 2 );
 		add_action( self::REMOVE_LOCAL, [ RemoveLocalJob::class, 'run' ], 10, 1 );
+		add_action( self::REMOVE_ITEM, [ RemoveLocalJob::class, 'run_item' ], 10, 1 );
 		add_action( self::DELETE, [ DeleteJob::class, 'run' ] );
 		add_action( self::MIGRATE, [ MigrateJob::class, 'run' ] );
 		add_action( self::DOWNLOAD_BACK, [ DownloadBackJob::class, 'run' ] );

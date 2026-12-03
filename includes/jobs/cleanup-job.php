@@ -24,6 +24,9 @@ final class CleanupJob {
 			return;
 		}
 
+		\GemOffload\Security\BucketCheck::refresh();
+		\GemOffload\Items\LocalCopy::purge( DAY_IN_SECONDS );
+
 		global $wpdb;
 		$table = ItemRepository::table();
 

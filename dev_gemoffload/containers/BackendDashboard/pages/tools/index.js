@@ -7,7 +7,9 @@ import Section from '@GOSComponents/Section';
 import StatusPill from '@GOSComponents/StatusPill';
 import GOSAlert from '@GOSComponents/GOSAlert';
 import ConfirmModal from '@GOSComponents/ConfirmModal';
-import { getStatus, runTool } from '@GOSRedux/Slices/statusSlice/statusSlice';
+import BackupNotice from '@GOSComponents/BackupNotice';
+import { useGuardedTool } from '@GOSComponents/BackupConfirm';
+import { getStatus } from '@GOSRedux/Slices/statusSlice/statusSlice';
 import { API, namespace, errorMessage, formatNumber, notify } from '@GOSUtils/helper';
 import { usePolling } from '../dashboard';
 import CodeBlock from '@GOSComponents/CodeBlock';
@@ -88,7 +90,7 @@ export default function Tools() {
 	const queue = data?.queue || {};
 	usePolling( migration.status === 'running' || back.status === 'running', 5000 );
 
-	const run = ( path, body = {} ) => dispatch( runTool( { path, body } ) );
+	const [ run, backupDialog ] = useGuardedTool( __( 'This copies every file already in the media library to the cloud, and the original addresses are switched to it.', 'gemoffload' ) );
 	const unavailable = data && ! data.available;
 
 	const configureCors = async () => {
@@ -110,6 +112,7 @@ export default function Tools() {
 				{ unavailable && (
 					<GOSAlert type="info">{ __( 'Connect a bucket and switch cloud storage on in Settings before running these tools.', 'gemoffload' ) }</GOSAlert>
 				) }
+				<BackupNotice />
 
 				<div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
 					<Section
@@ -246,7 +249,7 @@ export default function Tools() {
 
 				<Section
 					title={ __( 'Developer API', 'gemoffload' ) }
-					description={ __( 'Academy LMS, StoreEngine, ZenCommunity or any plugin registers a context, hands files over, and asks for URLs. Every call falls back to local behaviour when storage is off.', 'gemoffload' ) }
+					description={ __( 'Academy LMS, StoreEngine, TruePlayer or any plugin registers a context, hands files over, and asks for URLs. Every call falls back to local behaviour when storage is off.', 'gemoffload' ) }
 					actions={ <Code2 size={ 18 } className="text-[var(--gemoffload-text-muted)]" /> }
 				>
 					<CodeBlock title="PHP" code={ API_SNIPPET } />
@@ -262,6 +265,7 @@ export default function Tools() {
 			>
 				{ __( 'Every file that is only in the cloud is downloaded to this server again. Check there is enough free disk space first. Cloud copies stay where they are.', 'gemoffload' ) }
 			</ConfirmModal>
+			{ backupDialog }
 		</PageLayout>
 	);
 }
