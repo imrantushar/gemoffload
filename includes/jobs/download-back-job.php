@@ -42,7 +42,7 @@ final class DownloadBackJob {
 			'processed'   => 0,
 			'failed'      => 0,
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- custom table count.
-			'total'       => (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE local_state = 'removed' AND source_type = 'attachment' AND status = 'synced'", $table ) ),
+			'total'       => (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE local_state = 'removed' AND status = 'synced'", $table ) ),
 			'started_at'  => gmdate( 'c' ),
 			'finished_at' => null,
 		];
@@ -111,12 +111,22 @@ final class DownloadBackJob {
 			$meta['restored_at'] = time();
 		} else {
 			unset( $meta['restored_at'] );
+			// Brought back to stay: nothing removes it again on its own.
+			if ( 'attachment' !== $item->source_type ) {
+				$meta['kept_local'] = 1;
+			}
 		}
 
 		ItemRepository::update( $item->id, [
 			'local_state' => 'present',
 			'meta'        => $meta,
 		] );
+
+		// A private file in uploads is downloadable from this server: one
+		// fetched for a moment's use goes again soon, not at the next cleanup.
+		if ( $temporary && $item->is_private() && 'attachment' === $item->source_type ) {
+			Queue::enqueue( Queue::REMOVE_LOCAL, [ $item->source_id ], 15 * MINUTE_IN_SECONDS );
+		}
 
 		return true;
 	}

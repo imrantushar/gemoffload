@@ -2,6 +2,7 @@
 namespace GemOffload\Integrations;
 
 use GemOffload\Jobs\Queue;
+use GemOffload\Manager;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -12,6 +13,15 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class Integrations {
 
+	/** Files no hook announced (imports, background work) are picked up this often. */
+	const PICKUP_HOOK  = 'gemoffload/integrations_new';
+	const PICKUP_EVERY = 5 * MINUTE_IN_SECONDS;
+	const PICKUP_LIMIT = 100;
+
+	/** Files looked at after a request that saves something, and how often. */
+	const RECENT       = 20;
+	const RECENT_EVERY = 30;
+
 	/** @var Integration[] key => integration, detected products only */
 	private static array $all = [];
 
@@ -21,6 +31,11 @@ final class Integrations {
 	public static function init(): void {
 		// Before plugins hooked onto gemoffload/loaded at the default priority.
 		add_action( 'gemoffload/loaded', [ self::class, 'boot' ], 5 );
+		add_action( Mover::HOOK, [ Mover::class, 'run' ], 10, 1 );
+		add_action( self::PICKUP_HOOK, [ self::class, 'pick_up' ] );
+		add_action( 'admin_init', [ self::class, 'schedule_pickup' ] );
+		add_action( 'gemoffload/settings_saved', [ self::class, 'schedule_pickup' ], 20, 0 );
+		add_action( 'init', [ self::class, 'watch_writes' ], 20 );
 	}
 
 	public static function boot(): void {
@@ -29,7 +44,7 @@ final class Integrations {
 		 *
 		 * @param Integration[] $integrations
 		 */
-		$candidates = (array) apply_filters( 'gemoffload/integrations', [ new Academy(), new StoreEngine(), new TruePlayer() ] );
+		$candidates = (array) apply_filters( 'gemoffload/integrations', [ new Academy(), new StoreEngine(), new TruePlayer(), new QuizPress(), new GemBoards(), new ABlocks(), new ZaplaneInbox(), new ZaplaneExports(), new ZenCommunity() ] );
 
 		foreach ( $candidates as $integration ) {
 			if ( $integration instanceof Integration && $integration->detected() ) {
@@ -38,10 +53,64 @@ final class Integrations {
 				self::$all[ $integration->key() ] = $integration;
 			}
 		}
+
+		if ( is_admin() ) {
+			IntegrationScreen::register_all( self::$all );
+		}
+	}
+
+	/** Keep the short-interval check while any product is switched on. */
+	public static function schedule_pickup(): void {
+		if ( ! function_exists( 'as_next_scheduled_action' ) ) {
+			return;
+		}
+		$wanted    = (bool) self::active();
+		$scheduled = false !== as_next_scheduled_action( self::PICKUP_HOOK, [], Queue::GROUP );
+		if ( $wanted && ! $scheduled ) {
+			as_schedule_recurring_action( time() + MINUTE_IN_SECONDS, self::PICKUP_EVERY, self::PICKUP_HOOK, [], Queue::GROUP );
+		} elseif ( ! $wanted && $scheduled ) {
+			as_unschedule_all_actions( self::PICKUP_HOOK, [], Queue::GROUP );
+		}
+	}
+
+	public static function pick_up(): void {
+		if ( ! Manager::available() || Queue::is_paused() ) {
+			return;
+		}
+		foreach ( self::active() as $key => $integration ) {
+			$integration->pick_up( self::PICKUP_LIMIT );
+			Mover::resume( $key );
+		}
+	}
+
+	/** Look for new files once a request that saves something has finished. */
+	public static function watch_writes(): void {
+		$method = isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_key( $_SERVER['REQUEST_METHOD'] ) : '';
+		if ( ! in_array( $method, [ 'post', 'put', 'patch', 'delete' ], true ) ) {
+			return;
+		}
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- only searched for a word.
+		$uri = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '';
+		// Form posts to admin-ajax.php name the product in the action instead.
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- only searched for a word.
+		$uri .= isset( $_POST['action'] ) && is_string( $_POST['action'] ) ? ' ' . wp_unslash( $_POST['action'] ) : '';
+		foreach ( self::active() as $integration ) {
+			$marker = $integration->request_marker();
+			if ( '' !== $marker && false !== stripos( $uri, $marker ) && Manager::available() ) {
+				add_action( 'shutdown', function () use ( $integration ) {
+					// A busy site saves often: one look covers the requests around it.
+					$recently = 'gemoffload_looked_' . str_replace( '.', '_', $integration->key() );
+					if ( ! Queue::is_paused() && ! get_transient( $recently ) ) {
+						set_transient( $recently, 1, self::RECENT_EVERY );
+						$integration->pick_up( self::RECENT );
+					}
+				}, 5 );
+			}
+		}
 	}
 
 	/**
-	 * Detected and switched on in Settings → Contexts.
+	 * Detected and switched on in Settings → Plugins.
 	 *
 	 * @return Integration[]
 	 */

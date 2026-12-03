@@ -8,8 +8,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * A context is a kind of file a plugin stores: the media library, paid
  * downloads, course materials, chat attachments. It sets the default bucket
- * (public or private) and the object key layout. The admin can switch a
- * context off, or change its visibility, in Settings → Contexts.
+ * (public or private) and the object key layout. The admin can switch it off
+ * on Settings → Plugins, where contexts are grouped by product.
  */
 final class Contexts {
 
@@ -60,8 +60,33 @@ final class Contexts {
 			'source'      => '',
 			'locked'      => [],
 			'kinds'       => [],
+			// Which card it appears under; contexts of one product share it.
+			'product'     => '',
+			// New protections for existing sites start switched off.
+			'opt_in'      => false,
+			// Private files only: delete the local copy once it is verified.
+			'remove_local' => false,
+			// With remove_local: public files lose their server copy too.
+			'remove_public' => false,
+			// With remove_local: only remove once the file's old address keeps
+			// working through WordPress.
+			'keep_address' => false,
+			// The unguessable old address itself opens the file.
+			'link_is_key'  => false,
+			// callable( Item $item, int $user_id ): bool, for private links.
+			'can_access'  => null,
 		] );
+		if ( '' === self::$contexts[ $key ]['product'] ) {
+			self::$contexts[ $key ]['product'] = '' !== self::$contexts[ $key ]['source'] ? self::$contexts[ $key ]['source'] : self::$contexts[ $key ]['label'];
+		}
 		self::$contexts[ $key ]['key'] = $key;
+	}
+
+	/** Change one registration value that depends on a setting. */
+	public static function set_arg( string $key, string $name, $value ): void {
+		if ( isset( self::$contexts[ $key ] ) ) {
+			self::$contexts[ $key ][ $name ] = $value;
+		}
 	}
 
 	public static function exists( string $key ): bool {
@@ -81,11 +106,12 @@ final class Contexts {
 		$overrides = Settings::get()['contexts'][ $key ] ?? [];
 		$overrides = is_array( $overrides ) ? $overrides : [];
 
-		$context['enabled'] = ! isset( $overrides['enabled'] ) || (bool) $overrides['enabled'];
+		$context['enabled'] = isset( $overrides['enabled'] ) ? (bool) $overrides['enabled'] : empty( $context['opt_in'] );
 
 		// Kinds of file inside the context, each on unless switched off.
 		foreach ( (array) $context['kinds'] as $kind => $info ) {
-			$context['kinds'][ $kind ]['enabled'] = ! isset( $overrides['kinds'][ $kind ] ) || (bool) $overrides['kinds'][ $kind ];
+			// A kind added to a product that was already protected can start off.
+			$context['kinds'][ $kind ]['enabled'] = isset( $overrides['kinds'][ $kind ] ) ? (bool) $overrides['kinds'][ $kind ] : empty( $info['opt_in'] );
 		}
 		if ( isset( $overrides['visibility'] ) && ! in_array( 'visibility', $context['locked'], true ) ) {
 			$context['visibility'] = 'private' === $overrides['visibility'] ? 'private' : 'public';
@@ -109,13 +135,14 @@ final class Contexts {
 
 	/**
 	 * @param bool $internal Include contexts managed on their own screen
-	 *                       (database backups).
+	 *                       (such as plugin-internal ones).
 	 */
 	public static function all( bool $internal = false ): array {
 		$out = [];
 		foreach ( array_keys( self::$contexts ) as $key ) {
 			$context = self::get( $key );
 			if ( $internal || empty( $context['internal'] ) ) {
+				unset( $context['can_access'] ); // Code, not data for a screen.
 				$out[] = $context;
 			}
 		}

@@ -43,3 +43,6 @@ build-tools
 build.config.json
 .build-cache
 /dist
+
+# Developer documentation
+docs
