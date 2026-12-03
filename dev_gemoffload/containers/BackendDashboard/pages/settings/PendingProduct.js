@@ -6,7 +6,7 @@ import { API, namespace, errorMessage, notify } from '@GOSUtils/helper';
 import { slug } from './common';
 
 export const BuiltIn = () => (
-	<span className="rounded-full bg-[var(--gemoffload-secondary-color)] px-2 py-0.5 text-[11px] font-medium text-[var(--gemoffload-font-secondary-color)]">
+	<span className="rounded-full bg-[var(--gemoffload-primary)] px-2 py-0.5 text-[11px] font-medium text-white">
 		{ __( 'Built in', 'gemoffload' ) }
 	</span>
 );
