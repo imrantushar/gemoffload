@@ -6,7 +6,7 @@ import GOSSelect from '@GOSComponents/GOSSelect';
 import GOSToggle from '@GOSComponents/GOSToggle';
 import { formatDateTime, notify } from '@GOSUtils/helper';
 import { SectionTitle } from '../common';
-import { Card, Check, PARTS, request, toggleIn } from './shared';
+import { Card, Check, SEALED, offeredParts, request, toggleIn } from './shared';
 
 const FREQUENCIES = [
 	[ 'manual', __( 'Only by hand', 'gemoffload' ) ],
@@ -162,8 +162,11 @@ const Options = ( { data, setData, dispatch } ) => {
 			<div className="flex flex-col gap-3">
 				<SectionTitle title={ __( 'What to back up', 'gemoffload' ) } description={ __( 'Used by schedules, and ticked by default for manual backups.', 'gemoffload' ) } />
 				<div className="grid grid-cols-1 gap-2 md:grid-cols-3">
-					{ Object.entries( PARTS ).map( ( [ key, label ] ) => (
-						<Check key={ key } checked={ form.components.includes( key ) } onChange={ ( on ) => set( 'components', toggleIn( form.components, key, on ) ) }>{ label }</Check>
+					{ offeredParts( data, form.components ).map( ( [ key, label ] ) => (
+						<Check key={ key } checked={ form.components.includes( key ) } onChange={ ( on ) => set( 'components', toggleIn( form.components, key, on ) ) }>
+							{ label }
+							{ SEALED.includes( key ) && ! form.encryption.enabled && <span className="block text-[12px] text-[var(--gemoffload-text-muted)]">{ __( 'Needs encryption', 'gemoffload' ) }</span> }
+						</Check>
 					) ) }
 				</div>
 				<Check checked={ form.include_offloaded } onChange={ ( v ) => set( 'include_offloaded', v ) }>{ __( 'Include media that was removed from this server (downloaded from the bucket into the backup)', 'gemoffload' ) }</Check>
