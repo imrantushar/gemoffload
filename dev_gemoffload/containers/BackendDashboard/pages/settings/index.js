@@ -214,16 +214,18 @@ export default function Settings() {
 		</button>
 	);
 
+	// Where a search result points: the tab opens, then the page scrolls to the setting.
+	const [ jump, setJump ] = useState( null );
+
 	// Choosing a section from the sidebar starts it at the top.
 	const selectTab = ( key ) => {
 		setActiveTab( key );
 		window.scrollTo( { top: 0 } );
 	};
 
-	const tabProps = { form, meta: data, setSetting, setCredential, setProvider, isDirty, saving, onSave: () => handleSave(), onOpenBackups: () => selectTab( 'backups' ) };
+	const tabProps = { form, meta: data, setSetting, setCredential, setProvider, isDirty, saving, onSave: () => handleSave(), onOpenBackups: () => selectTab( 'backups' ), jumpTo: jump?.id };
 
 	// A search result: open its section, then scroll to the setting and flash it.
-	const [ jump, setJump ] = useState( null );
 	const goTo = ( entry ) => {
 		setActiveTab( entry.tab );
 		setJump( { id: entry.id, at: Date.now() } );

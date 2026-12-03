@@ -622,15 +622,22 @@ textarea.gemoffload-input {
 		border-radius: 12px;
 		background: var(--gemoffload-background);
 
+		// The title and description take what is left and wrap; the actions stay on
+		// the right however long the description is. Stacked only on a phone.
 		&__head {
 			position: relative;
 			display: flex;
-			flex-wrap: wrap;
+			flex-wrap: nowrap;
 			align-items: flex-start;
 			justify-content: space-between;
-			gap: 16px;
+			gap: 24px;
 			padding-bottom: 20px;
 			border-bottom: 1px solid var(--gemoffload-border-color);
+
+			> div:first-child {
+				flex: 1 1 0;
+				min-width: 0;
+			}
 		}
 
 		&__title {
@@ -649,6 +656,7 @@ textarea.gemoffload-input {
 
 		&__actions {
 			display: flex;
+			flex: 0 0 auto;
 			align-items: center;
 			gap: 12px;
 		}
@@ -829,3 +837,23 @@ textarea.gemoffload-input {
 	}
 }
 
+@media (max-width: 640px) {
+	.gemoffload-scope .gemoffload-panel__head {
+		flex-wrap: wrap;
+	}
+}
+
+// A plugin's file types: a header you click to open, closed until then.
+.gemoffload-scope .gemoffload-collapse__toggle {
+	display: flex;
+	flex: 1 1 auto;
+	align-items: center;
+	gap: 12px;
+	min-width: 0;
+	padding: 0;
+	border: 0;
+	background: transparent !important;
+	color: var(--gemoffload-font-color) !important;
+	text-align: left;
+	cursor: pointer;
+}

@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { ChevronRight } from 'lucide-react';
 import { __, sprintf } from '@wordpress/i18n';
 import GOSToggle from '@GOSComponents/GOSToggle';
 import GOSAlert from '@GOSComponents/GOSAlert';
@@ -10,6 +11,43 @@ import { SettingRow, SettingsGroup, slug } from './common';
 const asMap = ( value ) => ( value && ! Array.isArray( value ) ? value : {} );
 
 const OWN = 'GemOffload';
+
+/**
+ * A plugin's file types in a card whose header opens and closes it. The
+ * plugin's main switch stays in the header, so it can be used while closed.
+ * A plugin with one setting and nothing to open (`flat`) gets the same card
+ * without the arrow.
+ */
+const ProductGroup = ( { id, title, summary, open, onToggle, master, flat = false, children } ) => {
+	const text = (
+		<span className="min-w-0">
+			<span className="block text-[15px] font-semibold">{ title }</span>
+			<span className="block text-[13px] font-normal text-[var(--gemoffload-font-secondary-color)]">{ summary }</span>
+		</span>
+	);
+	return (
+		<div className="gemoffload-group" id={ `gos-setting-${ id }` }>
+			<div className="gemoffload-setting-card is-flush">
+				<div className={ `flex items-center justify-between gap-4 px-6 py-4${ open ? ' border-b border-[var(--gemoffload-border-color)]' : '' }` }>
+					{ flat ? (
+						// One setting and nothing to open: the same card, without the arrow.
+						<div className="flex min-w-0 flex-1 items-center gap-3">
+							<span className="w-[18px] shrink-0" aria-hidden="true" />
+							{ text }
+						</div>
+					) : (
+						<button type="button" className="gemoffload-collapse__toggle" onClick={ onToggle } aria-expanded={ open }>
+							<ChevronRight size={ 18 } className="shrink-0 text-[var(--gemoffload-text-muted)]" style={ { transform: open ? 'rotate(90deg)' : 'none', transition: 'transform .12s' } } />
+							{ text }
+						</button>
+					) }
+					{ master }
+				</div>
+				{ open && children }
+			</div>
+		</div>
+	);
+};
 
 /**
  * The switches inside one card: a context's kinds, or, for a product with
@@ -42,7 +80,15 @@ const Bucket = ( { visibility } ) => (
  * One card for each active product that stores files through GemOffload, with
  * a main switch and that product's own kinds of file.
  */
-const ProductsTab = ( { form, meta, setSetting, onOpenBackups } ) => {
+const ProductsTab = ( { form, meta, setSetting, onOpenBackups, jumpTo } ) => {
+	// Every plugin starts closed; a search result that points at one opens it.
+	const [ open, setOpen ] = useState( {} );
+	useEffect( () => {
+		if ( typeof jumpTo === 'string' && jumpTo.indexOf( 'product-' ) === 0 ) {
+			setOpen( ( o ) => ( { ...o, [ jumpTo.slice( 8 ) ]: true } ) );
+		}
+	}, [ jumpTo ] );
+
 	const overrides = form.settings.contexts || {};
 	const own = meta.contexts.filter( ( c ) => c.source === OWN );
 
@@ -119,46 +165,47 @@ const ProductsTab = ( { form, meta, setSetting, onOpenBackups } ) => {
 				const anyOn = contexts.some( ( c ) => stored( c ).enabled );
 				const single = rows.length === 1 && ! rows[ 0 ].kind;
 
-				return (
-					<SettingsGroup
-						key={ product }
-						id={ `product-${ slug( product ) }` }
-						title={ product }
-						description={
-							! anyOn
-								? __( 'Off', 'gemoffload' )
-								: single
-									? null
-									: /* translators: 1: file types switched on, 2: all file types */
-									  sprintf( __( '%1$d of %2$d file types on', 'gemoffload' ), onCount, rows.length )
-						}
-					>
-						{ single ? (
-							<SettingRow label={ rows[ 0 ].label } description={ rows[ 0 ].description }>
-								<Bucket visibility={ rows[ 0 ].context.visibility } />
-								<GOSToggle checked={ anyOn } onChange={ ( v ) => setProduct( contexts, v ) } label={ product } />
-							</SettingRow>
-						) : (
-							<>
-								<SettingRow
-									label={ sprintf(
-										/* translators: %s: plugin name */
-										__( 'Store %s files through GemOffload', 'gemoffload' ),
-										product
-									) }
-									description={ __( 'The main switch for this plugin. Turning it off keeps new files where they are.', 'gemoffload' ) }
-								>
+				if ( single ) {
+					return (
+						<ProductGroup
+							key={ product }
+							flat
+							id={ `product-${ slug( product ) }` }
+							title={ product }
+							summary={ rows[ 0 ].description || rows[ 0 ].label }
+							master={
+								<div className="flex shrink-0 items-center gap-3">
+									<Bucket visibility={ rows[ 0 ].context.visibility } />
 									<GOSToggle checked={ anyOn } onChange={ ( v ) => setProduct( contexts, v ) } label={ product } />
-								</SettingRow>
-								{ rows.map( ( row ) => (
-									<SettingRow key={ row.id } label={ row.label } description={ row.description }>
-										<Bucket visibility={ row.context.visibility } />
-										<GOSToggle size="sm" checked={ !! row.on } onChange={ ( v ) => setRow( row, v, contexts ) } label={ row.label } />
-									</SettingRow>
-								) ) }
-							</>
-						) }
-					</SettingsGroup>
+								</div>
+							}
+						/>
+					);
+				}
+
+				const name = slug( product );
+				return (
+					<ProductGroup
+						key={ product }
+						id={ `product-${ name }` }
+						title={ product }
+						summary={
+							anyOn
+								? /* translators: 1: file types switched on, 2: all file types */
+								  sprintf( __( '%1$d of %2$d file types on', 'gemoffload' ), onCount, rows.length )
+								: __( 'Off', 'gemoffload' )
+						}
+						open={ !! open[ name ] }
+						onToggle={ () => setOpen( ( o ) => ( { ...o, [ name ]: ! o[ name ] } ) ) }
+						master={ <GOSToggle checked={ anyOn } onChange={ ( v ) => setProduct( contexts, v ) } label={ product } /> }
+					>
+						{ rows.map( ( row ) => (
+							<SettingRow key={ row.id } label={ row.label } description={ row.description }>
+								<Bucket visibility={ row.context.visibility } />
+								<GOSToggle size="sm" checked={ !! row.on } onChange={ ( v ) => setRow( row, v, contexts ) } label={ row.label } />
+							</SettingRow>
+						) ) }
+					</ProductGroup>
 				);
 			} ) }
 
