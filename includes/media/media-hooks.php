@@ -148,6 +148,25 @@ final class MediaHooks {
 		$basedir    = trailingslashit( wp_get_upload_dir()['basedir'] );
 		$existing   = ItemRepository::for_source( 'attachment', $attachment_id, true );
 		$existing   = self::follow_files( $attachment_id, $existing, $variants, $basedir );
+
+		/**
+		 * Filters whether a public media file is offloaded. Asked only before
+		 * anything of it is stored; what is already in the cloud keeps being
+		 * kept up to date. Private files are not asked about: leaving one on
+		 * the server would leave it open to anyone with its address.
+		 *
+		 *     add_filter( 'gemoffload/should_offload', function ( $offload, $id, $path ) {
+		 *         return $offload && filesize( $path ) <= 5 * MB_IN_BYTES;
+		 *     }, 10, 3 );
+		 *
+		 * @param bool   $offload       Default true.
+		 * @param int    $attachment_id The media file.
+		 * @param string $path          Its main file on this server.
+		 */
+		if ( ! $private && ! $existing && ! apply_filters( 'gemoffload/should_offload', true, $attachment_id, $basedir . $file ) ) {
+			return;
+		}
+
 		$variants   = self::with_sidecars( $variants, $existing, $basedir );
 		$uuid       = $existing['original']->meta['uuid'] ?? str_replace( '-', '', wp_generate_uuid4() );
 		$time       = (int) get_post_time( 'U', true, $attachment_id );

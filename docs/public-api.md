@@ -74,6 +74,7 @@ A file is named by `\GemOffload\Ref::of( $context, $id )` plus an optional varia
 | `gemoffload/object_key` | key, `$vars` |
 | `gemoffload/object_headers` | headers, `$item` |
 | `gemoffload/path_prefix` | prefix |
+| `gemoffload/should_offload` | bool: offload this public media file, `$attachment_id`, `$path`. Asked only before anything of it is stored; private files are not asked about |
 | `gemoffload/temporary_url_ttl` | seconds, `$item` |
 | `gemoffload/private_delivery_mode` | `redirect` or `stream`, `$item` |
 | `gemoffload/multipart_threshold` | bytes, `$item` |
