@@ -3,11 +3,14 @@ import { __, sprintf } from '@wordpress/i18n';
 import GOSToggle from '@GOSComponents/GOSToggle';
 import GOSAlert from '@GOSComponents/GOSAlert';
 import BackupNotice from '@GOSComponents/BackupNotice';
-import { Lock } from 'lucide-react';
 import { ChoiceCard, SettingRow, SettingsGroup } from './common';
 
 const MediaTab = ( { form, meta, setSetting, onOpenBackups } ) => {
 	const s = form.settings;
+	const mirrors = s.media.mirror_delete !== false;
+	// Keeping cloud copies after a delete needs versioned names.
+	const versioned = !! s.media.version_files || ! mirrors;
+	const prefix = ( s.custom_path_prefix || '' ).replace( /^\/+|\/+$/g, '' ) || meta.auto_path_prefix;
 
 	return (
 		<>
@@ -64,28 +67,57 @@ const MediaTab = ( { form, meta, setSetting, onOpenBackups } ) => {
 				</SettingRow>
 			</SettingsGroup>
 
+			<SettingsGroup id="mirror-delete" title={ __( 'Deleting and replacing', 'gemoffload' ) }>
+				<SettingRow
+					label={ __( 'Delete the cloud copy too', 'gemoffload' ) }
+					description={
+						mirrors
+							? __( 'Deleting a file in the media library also deletes it from the bucket.', 'gemoffload' )
+							: __( 'The cloud copy stays when you delete a file. GemOffload stops listing it, a public copy stays open at its address, and you remove it in your bucket yourself.', 'gemoffload' )
+					}
+				>
+					<GOSToggle checked={ mirrors } onChange={ ( v ) => setSetting( [ 'media', 'mirror_delete' ], v ) } label={ __( 'Delete the cloud copy too', 'gemoffload' ) } />
+				</SettingRow>
+				<SettingRow
+					id="version-files"
+					label={ __( 'Version every upload', 'gemoffload' ) }
+					description={
+						<>
+							{ __( 'Puts each new public file in a folder named after its contents, so a CDN never serves an old file under a reused name. Files already stored keep their addresses.', 'gemoffload' ) }
+							{ ! mirrors && <>{ ' ' }{ __( 'Always on while cloud copies are kept, so a new upload never overwrites one.', 'gemoffload' ) }</> }
+						</>
+					}
+				>
+					<GOSToggle checked={ versioned } disabled={ ! mirrors } onChange={ ( v ) => setSetting( [ 'media', 'version_files' ], v ) } label={ __( 'Version every upload', 'gemoffload' ) } />
+				</SettingRow>
+			</SettingsGroup>
+
 			<SettingsGroup id="path-prefix">
 				<SettingRow
 					input
 					label={ __( 'Path prefix', 'gemoffload' ) }
 					htmlFor="gemoffload-f-path-prefix"
 					badge={
-						<span className="inline-flex items-center gap-1 rounded-full bg-[var(--gemoffload-secondary-color)] px-2 py-0.5 text-[11px] font-medium text-[var(--gemoffload-font-secondary-color)]">
-							<Lock size={ 11 } />
-							{ __( 'Automatic', 'gemoffload' ) }
-						</span>
+						! s.custom_path_prefix && (
+							<span className="rounded-full bg-[var(--gemoffload-secondary-color)] px-2 py-0.5 text-[11px] font-medium text-[var(--gemoffload-font-secondary-color)]">
+								{ __( 'Automatic', 'gemoffload' ) }
+							</span>
+						)
 					}
 					description={
 						<>
-							{ __( 'Set automatically from where WordPress keeps uploads, so a file\'s cloud address mirrors its local one:', 'gemoffload' ) }{ ' ' }
-							<code className="gemoffload-code">{ `${ s.path_prefix }/2026/10/photo.jpg` }</code>
+							{ __( 'The folder public files start with. Leave it empty to mirror the uploads folder. A new folder applies to new files only; stored files stay where they are.', 'gemoffload' ) }{ ' ' }
+							<code className="gemoffload-code">{ `${ prefix }/2026/10/${ versioned ? '3f9a1c20de/' : '' }photo.jpg` }</code>
 						</>
 					}
 				>
-					<div className="relative">
-						<input id="gemoffload-f-path-prefix" className="gemoffload-input !pr-10" value={ s.path_prefix } readOnly aria-readonly="true" />
-						<Lock size={ 15 } className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[var(--gemoffload-text-muted)]" aria-hidden="true" />
-					</div>
+					<input
+						id="gemoffload-f-path-prefix"
+						className="gemoffload-input"
+						value={ s.custom_path_prefix || '' }
+						placeholder={ meta.auto_path_prefix }
+						onChange={ ( e ) => setSetting( [ 'custom_path_prefix' ], e.target.value.replace( /[^A-Za-z0-9/_.-]/g, '' ) ) }
+					/>
 				</SettingRow>
 			</SettingsGroup>
 
