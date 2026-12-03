@@ -180,7 +180,7 @@ final class MediaHooks {
 			// Rewritten under the same name since the upload.
 			$changed  = $item && $item->is_synced() && $item->local_path === $path && Fingerprint::changed( $item );
 			$own_uuid = $changed ? str_replace( '-', '', wp_generate_uuid4() ) : (string) ( $item->meta['uuid'] ?? $uuid );
-			$revision = $changed ? Keys::revision( $context['path'], $path ) : (string) ( $item->meta['revision'] ?? '' );
+			$revision = Keys::revision_for( $context['path'], $path, $item, (bool) $changed );
 			$key      = Keys::build( $context['path'], [
 				'prefix'   => $prefix,
 				'context'  => 'media',
@@ -488,9 +488,26 @@ final class MediaHooks {
 	}
 
 	public static function on_delete( $attachment_id ): void {
-		if ( Manager::available() ) {
+		if ( ! Settings::mirrors_delete() ) {
+			self::keep_cloud_copies( (int) $attachment_id );
+		} elseif ( Manager::available() ) {
 			Manager::delete( Ref::attachment( (int) $attachment_id ) );
 		}
+	}
+
+	/**
+	 * Forget a deleted media file without touching what reached the bucket.
+	 * Anything only half sent is still cleared away.
+	 */
+	private static function keep_cloud_copies( int $attachment_id ): void {
+		foreach ( ItemRepository::for_source( 'attachment', $attachment_id, true ) as $item ) {
+			if ( $item->is_synced() ) {
+				ItemRepository::delete( $item->id );
+			} else {
+				Manager::queue_delete_object( $item );
+			}
+		}
+		ItemRepository::forget( 'attachment', $attachment_id );
 	}
 
 	/**

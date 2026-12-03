@@ -116,7 +116,7 @@ final class Manager {
 		// same object. Changed content gets a new key: a stored object is never
 		// overwritten, so no cache can serve the old bytes under the new name.
 		$uuid     = ! $changed && isset( $existing->meta['uuid'] ) ? $existing->meta['uuid'] : str_replace( '-', '', wp_generate_uuid4() );
-		$revision = $changed ? Keys::revision( $context['path'], $path ) : (string) ( $existing->meta['revision'] ?? '' );
+		$revision = Keys::revision_for( $context['path'], $path, $existing, (bool) $changed );
 		$prefix   = Keys::prefix_of( $existing ? [ $existing ] : [] );
 
 		$key = Keys::build( $context['path'], [

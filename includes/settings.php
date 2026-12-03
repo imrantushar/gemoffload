@@ -58,8 +58,12 @@ class Settings {
 			// The folder public files start with, when chosen; '' follows the uploads folder.
 			'custom_path_prefix' => '',
 			'media'            => [
-				'offload'     => true,
-				'local_files' => 'keep',
+				'offload'       => true,
+				'local_files'   => 'keep',
+				// Deleting a media file also deletes its cloud copy.
+				'mirror_delete' => true,
+				// Every public upload gets a folder named after its contents.
+				'version_files' => false,
 			],
 			'signed_url_ttl'   => 300,
 			'private_delivery' => 'redirect',
@@ -198,8 +202,10 @@ class Settings {
 			'path_prefix'      => self::prefix_for( (string) $merged['custom_path_prefix'] ),
 			'custom_path_prefix' => self::clean_prefix( (string) $merged['custom_path_prefix'] ),
 			'media'            => [
-				'offload'     => ! empty( $merged['media']['offload'] ),
-				'local_files' => in_array( $merged['media']['local_files'], self::LOCAL_FILE_LEVELS, true ) ? $merged['media']['local_files'] : 'keep',
+				'offload'       => ! empty( $merged['media']['offload'] ),
+				'local_files'   => in_array( $merged['media']['local_files'], self::LOCAL_FILE_LEVELS, true ) ? $merged['media']['local_files'] : 'keep',
+				'mirror_delete' => ! empty( $merged['media']['mirror_delete'] ),
+				'version_files' => ! empty( $merged['media']['version_files'] ),
 			],
 			'signed_url_ttl'   => max( 1, min( 604800, (int) $merged['signed_url_ttl'] ) ),
 			'private_delivery' => in_array( $merged['private_delivery'], [ 'redirect', 'stream' ], true ) ? $merged['private_delivery'] : 'redirect',
@@ -282,6 +288,20 @@ class Settings {
 			return '' !== trim( $part, '.' );
 		} );
 		return substr( implode( '/', $parts ), 0, 200 );
+	}
+
+	/** Whether deleting a media file deletes its cloud copy too. */
+	public static function mirrors_delete(): bool {
+		return (bool) self::value( 'media.mirror_delete', true );
+	}
+
+	/**
+	 * Whether new public files get a folder named after their contents. Always
+	 * when cloud copies are kept after a delete, so that a later upload with
+	 * the same name never overwrites one.
+	 */
+	public static function versions_files(): bool {
+		return (bool) self::value( 'media.version_files', false ) || ! self::mirrors_delete();
 	}
 
 	/**

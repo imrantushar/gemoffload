@@ -75,6 +75,23 @@ final class Keys {
 	}
 
 	/**
+	 * The revision for a key that is being built. A changed file gets a new
+	 * one; a stored public file keeps its own; a new one gets one when every
+	 * upload is versioned.
+	 *
+	 * @param Items\Item|null $item What is stored for this file now.
+	 */
+	public static function revision_for( string $template, string $path, $item, bool $changed ): string {
+		if ( $changed ) {
+			return self::revision( $template, $path );
+		}
+		if ( $item && ! $item->is_private() ) {
+			return (string) ( $item->meta['revision'] ?? '' );
+		}
+		return Settings::versions_files() && is_readable( $path ) ? self::revision( $template, $path ) : '';
+	}
+
+	/**
 	 * The path of a file relative to the uploads base directory, or '' when it
 	 * lives outside uploads.
 	 */
