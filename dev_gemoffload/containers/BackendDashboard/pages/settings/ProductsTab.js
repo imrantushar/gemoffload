@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { useDispatch } from 'react-redux';
-import { ChevronRight } from 'lucide-react';
 import { __, sprintf } from '@wordpress/i18n';
 import GOSToggle from '@GOSComponents/GOSToggle';
 import GOSAlert from '@GOSComponents/GOSAlert';
 import BackupNotice from '@GOSComponents/BackupNotice';
 import StatusPill from '@GOSComponents/StatusPill';
 import { getSettings } from '@GOSRedux/Slices/settingSlice/settingSlice';
-import PendingProduct, { BuiltIn, useProducts } from './PendingProduct';
-import { SettingRow, SettingsGroup, slug } from './common';
+import PendingProduct, { useProducts } from './PendingProduct';
+import { ProductRow, ProductSection } from './ProductRow';
+import { SettingRow, slug } from './common';
 
 // PHP sends an empty map as [].
 const asMap = ( value ) => ( value && ! Array.isArray( value ) ? value : {} );
@@ -16,47 +16,7 @@ const asMap = ( value ) => ( value && ! Array.isArray( value ) ? value : {} );
 const OWN = 'GemOffload';
 
 /**
- * A plugin's file types in a card whose header opens and closes it. The
- * plugin's main switch stays in the header, so it can be used while closed.
- * A plugin with one setting and nothing to open (`flat`) gets the same card
- * without the arrow.
- */
-const ProductGroup = ( { id, title, builtIn, summary, open, onToggle, master, flat = false, children } ) => {
-	const text = (
-		<span className="min-w-0">
-			<span className="flex flex-wrap items-center gap-2 text-[15px] font-semibold">
-				{ title }
-				{ builtIn && <BuiltIn /> }
-			</span>
-			<span className="block text-[13px] font-normal text-[var(--gemoffload-font-secondary-color)]">{ summary }</span>
-		</span>
-	);
-	return (
-		<div className="gemoffload-group" id={ `gos-setting-${ id }` }>
-			<div className="gemoffload-setting-card is-flush">
-				<div className={ `flex items-center justify-between gap-4 px-6 py-4${ open ? ' border-b border-[var(--gemoffload-border-color)]' : '' }` }>
-					{ flat ? (
-						// One setting and nothing to open: the same card, without the arrow.
-						<div className="flex min-w-0 flex-1 items-center gap-3">
-							<span className="w-[18px] shrink-0" aria-hidden="true" />
-							{ text }
-						</div>
-					) : (
-						<button type="button" className="gemoffload-collapse__toggle" onClick={ onToggle } aria-expanded={ open }>
-							<ChevronRight size={ 18 } className="shrink-0 text-[var(--gemoffload-text-muted)]" style={ { transform: open ? 'rotate(90deg)' : 'none', transition: 'transform .12s' } } />
-							{ text }
-						</button>
-					) }
-					{ master }
-				</div>
-				{ open && children }
-			</div>
-		</div>
-	);
-};
-
-/**
- * The switches inside one card: a context's kinds, or, for a product with
+ * The switches inside one product's row: a context's kinds, or, for a product with
  * several contexts, the contexts themselves.
  */
 const rowsFor = ( contexts, overrides ) =>
@@ -83,8 +43,8 @@ const Bucket = ( { visibility } ) => (
 );
 
 /**
- * One card for each active product that stores files through GemOffload, with
- * a main switch and that product's own kinds of file.
+ * The products that store files through GemOffload, each with a main switch and
+ * its own kinds of file; then the built-in ones not in use yet.
  */
 const ProductsTab = ( { form, meta, setSetting, isDirty, onOpenBackups, jumpTo } ) => {
 	const dispatch = useDispatch();
@@ -173,71 +133,85 @@ const ProductsTab = ( { form, meta, setSetting, isDirty, onOpenBackups, jumpTo }
 				</p>
 			) }
 
-			{ [ ...products ].map( ( [ product, contexts ] ) => {
-				const rows = rowsFor( contexts, overrides );
-				const onCount = rows.filter( ( r ) => r.on ).length;
-				const anyOn = contexts.some( ( c ) => stored( c ).enabled );
-				const single = rows.length === 1 && ! rows[ 0 ].kind;
+			{ products.size > 0 && (
+				<ProductSection title={ __( 'Active plugins', 'gemoffload' ) } count={ products.size }>
+					{ [ ...products ].map( ( [ product, contexts ] ) => {
+						const rows = rowsFor( contexts, overrides );
+						const onCount = rows.filter( ( r ) => r.on ).length;
+						const anyOn = contexts.some( ( c ) => stored( c ).enabled );
+						const single = rows.length === 1 && ! rows[ 0 ].kind;
+						const name = slug( product );
+						const toggle = <GOSToggle checked={ anyOn } onChange={ ( v ) => setProduct( contexts, v ) } label={ product } />;
+						const shared = { id: `product-${ name }`, icon: product, title: product, builtIn: builtIn.has( product ) };
 
-				if ( single ) {
-					return (
-						<ProductGroup
-							key={ product }
-							flat
-							builtIn={ builtIn.has( product ) }
-							id={ `product-${ slug( product ) }` }
-							title={ product }
-							summary={ rows[ 0 ].description || rows[ 0 ].label }
-							master={
-								<div className="flex shrink-0 items-center gap-3">
-									<Bucket visibility={ rows[ 0 ].context.visibility } />
-									<GOSToggle checked={ anyOn } onChange={ ( v ) => setProduct( contexts, v ) } label={ product } />
-								</div>
-							}
-						/>
-					);
-				}
-
-				const name = slug( product );
-				return (
-					<ProductGroup
-						key={ product }
-						id={ `product-${ name }` }
-						title={ product }
-						builtIn={ builtIn.has( product ) }
-						summary={
-							anyOn
-								? /* translators: 1: file types switched on, 2: all file types */
-								  sprintf( __( '%1$d of %2$d file types on', 'gemoffload' ), onCount, rows.length )
-								: __( 'Off', 'gemoffload' )
+						// One setting and nothing to open.
+						if ( single ) {
+							return (
+								<ProductRow
+									key={ product }
+									{ ...shared }
+									summary={ rows[ 0 ].description || rows[ 0 ].label }
+									aside={
+										<>
+											<Bucket visibility={ rows[ 0 ].context.visibility } />
+											{ toggle }
+										</>
+									}
+								/>
+							);
 						}
-						open={ !! open[ name ] }
-						onToggle={ () => setOpen( ( o ) => ( { ...o, [ name ]: ! o[ name ] } ) ) }
-						master={ <GOSToggle checked={ anyOn } onChange={ ( v ) => setProduct( contexts, v ) } label={ product } /> }
-					>
-						{ rows.map( ( row ) => (
-							<SettingRow key={ row.id } label={ row.label } description={ row.description }>
-								<Bucket visibility={ row.context.visibility } />
-								<GOSToggle size="sm" checked={ !! row.on } onChange={ ( v ) => setRow( row, v, contexts ) } label={ row.label } />
-							</SettingRow>
-						) ) }
-					</ProductGroup>
-				);
-			} ) }
 
-			{ pending.map( ( row ) => (
-				<PendingProduct key={ row.product } row={ row } busy={ busy } isDirty={ isDirty } onRun={ run } />
-			) ) }
+						return (
+							<ProductRow
+								key={ product }
+								{ ...shared }
+								summary={
+									anyOn
+										? /* translators: 1: file types switched on, 2: all file types */
+										  sprintf( __( '%1$d of %2$d file types on', 'gemoffload' ), onCount, rows.length )
+										: __( 'Off', 'gemoffload' )
+								}
+								open={ !! open[ name ] }
+								onToggle={ () => setOpen( ( o ) => ( { ...o, [ name ]: ! o[ name ] } ) ) }
+								aside={ toggle }
+							>
+								{ rows.map( ( row ) => (
+									<SettingRow key={ row.id } label={ row.label } description={ row.description }>
+										<Bucket visibility={ row.context.visibility } />
+										<GOSToggle size="sm" checked={ !! row.on } onChange={ ( v ) => setRow( row, v, contexts ) } label={ row.label } />
+									</SettingRow>
+								) ) }
+							</ProductRow>
+						);
+					} ) }
+				</ProductSection>
+			) }
+
+			{ pending.length > 0 && (
+				<ProductSection title={ __( 'Not in use yet', 'gemoffload' ) } count={ pending.length }>
+					{ pending.map( ( row ) => (
+						<PendingProduct key={ row.product } row={ row } busy={ busy } isDirty={ isDirty } onRun={ run } />
+					) ) }
+				</ProductSection>
+			) }
 
 			{ own.length > 0 && (
-				<SettingsGroup id="media-contexts" title={ __( 'Media library', 'gemoffload' ) }>
+				<ProductSection id="media-contexts" title={ __( 'Media library', 'gemoffload' ) }>
 					{ own.map( ( context ) => (
-						<SettingRow key={ context.key } label={ context.label } description={ context.description }>
-							<Bucket visibility={ context.visibility } />
-							<GOSToggle checked={ stored( context ).enabled } onChange={ ( v ) => setContext( context, { enabled: v } ) } label={ context.label } />
-						</SettingRow>
+						<ProductRow
+							key={ context.key }
+							icon={ context.visibility === 'private' ? 'media-private' : 'media' }
+							title={ context.label }
+							summary={ context.description }
+							aside={
+								<>
+									<Bucket visibility={ context.visibility } />
+									<GOSToggle checked={ stored( context ).enabled } onChange={ ( v ) => setContext( context, { enabled: v } ) } label={ context.label } />
+								</>
+							}
+						/>
 					) ) }
-				</SettingsGroup>
+				</ProductSection>
 			) }
 		</>
 	);

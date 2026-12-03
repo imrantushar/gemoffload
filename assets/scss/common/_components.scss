@@ -857,3 +857,122 @@ textarea.gemoffload-input {
 	text-align: left;
 	cursor: pointer;
 }
+
+// The Plugins tab: one card for each group, a row for each product.
+.gemoffload-scope .gemoffload-products {
+	&__count {
+		min-width: 20px;
+		padding: 1px 7px;
+		border-radius: 999px;
+		background: var(--gemoffload-secondary-color);
+		border: 1px solid var(--gemoffload-border-color);
+		font-size: 11px;
+		font-weight: 600;
+		line-height: 1.5;
+		text-align: center;
+		color: var(--gemoffload-font-secondary-color);
+	}
+
+	&__item {
+		scroll-margin-top: 120px;
+
+		& + .gemoffload-products__item {
+			border-top: 1px solid var(--gemoffload-border-color);
+		}
+	}
+
+	&__head {
+		display: flex;
+		align-items: center;
+		gap: 16px;
+		padding: 14px 12px 14px 20px;
+	}
+
+	&__aside {
+		display: flex;
+		flex: 0 0 auto;
+		align-items: center;
+		gap: 12px;
+	}
+
+	&__spacer {
+		flex: 0 0 28px;
+	}
+
+	&__icon {
+		display: inline-flex;
+		flex: 0 0 40px;
+		align-items: center;
+		justify-content: center;
+		height: 40px;
+		border-radius: 10px;
+		background: var(--gemoffload-second-primary);
+		color: var(--gemoffload-primary);
+
+		&.is-muted {
+			background: var(--gemoffload-secondary-color);
+			color: var(--gemoffload-font-secondary-color);
+		}
+	}
+
+	&__arrow {
+		display: inline-flex;
+		flex: 0 0 28px;
+		align-items: center;
+		justify-content: center;
+		height: 28px;
+		padding: 0;
+		border: 0;
+		border-radius: 6px;
+		background: transparent;
+		color: var(--gemoffload-text-muted);
+		cursor: pointer;
+
+		&:hover {
+			background: var(--gemoffload-secondary-color);
+		}
+
+		svg {
+			transition: transform 0.15s ease;
+		}
+	}
+
+	&__item.is-open .gemoffload-products__arrow svg {
+		transform: rotate(180deg);
+	}
+
+	// A product's file types, lined up under its name.
+	&__body {
+		border-top: 1px solid var(--gemoffload-border-color);
+		background: var(--gemoffload-secondary-color);
+
+		.gemoffload-setting-row {
+			padding: 14px 56px 14px 76px;
+		}
+	}
+
+	@media (max-width: 960px) {
+		// Controls that don't fit beside the name move to their own line.
+		&__head {
+			flex-wrap: wrap;
+			gap: 12px;
+			padding: 14px 12px;
+		}
+
+		&__head .gemoffload-products__main {
+			flex: 1 1 180px;
+		}
+
+		&__aside {
+			margin-left: auto;
+		}
+
+		&__spacer {
+			display: none;
+		}
+
+		&__body .gemoffload-setting-row {
+			padding: 14px 12px;
+		}
+	}
+}
