@@ -117,8 +117,10 @@ final class Manager {
 		// overwritten, so no cache can serve the old bytes under the new name.
 		$uuid     = ! $changed && isset( $existing->meta['uuid'] ) ? $existing->meta['uuid'] : str_replace( '-', '', wp_generate_uuid4() );
 		$revision = $changed ? Keys::revision( $context['path'], $path ) : (string) ( $existing->meta['revision'] ?? '' );
+		$prefix   = Keys::prefix_of( $existing ? [ $existing ] : [] );
 
 		$key = Keys::build( $context['path'], [
+			'prefix'   => $prefix,
 			'context'  => $ref->context,
 			'id'       => $ref->id,
 			'filename' => $filename,
@@ -152,6 +154,7 @@ final class Manager {
 				'filename' => $filename,
 				'uuid'     => $uuid,
 				'revision' => $revision,
+				'prefix'   => $prefix,
 			],
 		] );
 

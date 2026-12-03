@@ -284,6 +284,7 @@ final class RestController {
 			],
 			'conflicts'   => Conflicts::active(),
 			'backup'      => Readiness::status(),
+			'auto_path_prefix' => Settings::automatic_path_prefix(),
 			'site_origin' => self::origin( home_url() ),
 			'constants'   => [
 				'encryption_key' => defined( 'GEMOFFLOAD_KEY' ),

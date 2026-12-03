@@ -55,6 +55,8 @@ class Settings {
 			// on the Connection screen doesn't carry R2 values over to S3.
 			'profiles'         => [],
 			'path_prefix'      => 'wp-content/uploads',
+			// The folder public files start with, when chosen; '' follows the uploads folder.
+			'custom_path_prefix' => '',
 			'media'            => [
 				'offload'     => true,
 				'local_files' => 'keep',
@@ -82,8 +84,8 @@ class Settings {
 
 		$settings = self::merge( self::defaults(), $saved );
 
-		// Not a choice: always where WordPress keeps uploads (see path_prefix()).
-		$settings['path_prefix'] = self::path_prefix();
+		// The folder in use: the chosen one, or where WordPress keeps uploads.
+		$settings['path_prefix'] = self::prefix_for( (string) $settings['custom_path_prefix'] );
 
 		$settings['keys_in'] = self::keys_in();
 
@@ -193,7 +195,8 @@ class Settings {
 			'endpoint'         => $profiles[ $provider ]['endpoint'],
 			'buckets'          => $profiles[ $provider ]['buckets'],
 			'profiles'         => $profiles,
-			'path_prefix'      => self::path_prefix(),
+			'path_prefix'      => self::prefix_for( (string) $merged['custom_path_prefix'] ),
+			'custom_path_prefix' => self::clean_prefix( (string) $merged['custom_path_prefix'] ),
 			'media'            => [
 				'offload'     => ! empty( $merged['media']['offload'] ),
 				'local_files' => in_array( $merged['media']['local_files'], self::LOCAL_FILE_LEVELS, true ) ? $merged['media']['local_files'] : 'keep',
@@ -220,12 +223,21 @@ class Settings {
 	}
 
 	/**
-	 * The folder public media keys start with: the uploads folder's path on
-	 * this site, so a file's cloud address mirrors its local one
-	 * (wp-content/uploads/2026/10/photo.jpg). On a multisite subsite it
-	 * includes sites/<id>, so subsites never overwrite each other's files.
+	 * The folder public media keys start with: the one chosen in the settings,
+	 * or the uploads folder's path on this site.
 	 */
 	public static function path_prefix(): string {
+		$saved = get_option( self::OPTION, [] );
+		return self::prefix_for( is_array( $saved ) ? (string) ( $saved['custom_path_prefix'] ?? '' ) : '' );
+	}
+
+	/**
+	 * The uploads folder's path on this site, so a file's cloud address mirrors
+	 * its local one (wp-content/uploads/2026/10/photo.jpg). On a multisite
+	 * subsite it includes sites/<id>, so subsites never overwrite each other's
+	 * files. Files stored before a folder could be chosen are under this one.
+	 */
+	public static function automatic_path_prefix(): string {
 		$uploads = wp_get_upload_dir();
 		$path    = (string) wp_parse_url( (string) $uploads['baseurl'], PHP_URL_PATH );
 		$home    = (string) wp_parse_url( home_url(), PHP_URL_PATH );
@@ -236,15 +248,40 @@ class Settings {
 			$path = substr( $path, strlen( untrailingslashit( $home ) ) );
 		}
 
-		$prefix = trim( (string) preg_replace( '#[^A-Za-z0-9/_.-]#', '', $path ), '/' );
+		$prefix = self::clean_prefix( $path );
 
+		return self::filtered_prefix( '' !== $prefix ? $prefix : 'wp-content/uploads' );
+	}
+
+	/** The folder in use for a chosen value ('' means automatic). */
+	private static function prefix_for( string $custom ): string {
+		$custom = self::clean_prefix( $custom );
+		if ( '' === $custom ) {
+			return self::automatic_path_prefix();
+		}
+		if ( is_multisite() && ! is_main_site() ) {
+			$custom .= '/sites/' . get_current_blog_id();
+		}
+		return self::filtered_prefix( $custom );
+	}
+
+	private static function filtered_prefix( string $prefix ): string {
 		/**
 		 * Filters the folder public media keys start with. Changing it only
 		 * affects files uploaded afterwards; stored files keep their keys.
 		 *
 		 * @param string $prefix For example "wp-content/uploads".
 		 */
-		return trim( (string) apply_filters( 'gemoffload/path_prefix', '' !== $prefix ? $prefix : 'wp-content/uploads' ), '/' );
+		return trim( (string) apply_filters( 'gemoffload/path_prefix', $prefix ), '/' );
+	}
+
+	/** A folder path safe to start a key with: no odd characters, no "." or "..". */
+	public static function clean_prefix( string $prefix ): string {
+		$prefix = (string) preg_replace( '#[^A-Za-z0-9/_.-]#', '', str_replace( '\\', '/', trim( $prefix ) ) );
+		$parts  = array_filter( explode( '/', $prefix ), function ( $part ) {
+			return '' !== trim( $part, '.' );
+		} );
+		return substr( implode( '/', $parts ), 0, 200 );
 	}
 
 	/**

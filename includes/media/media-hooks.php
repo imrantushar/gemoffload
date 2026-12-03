@@ -168,6 +168,7 @@ final class MediaHooks {
 		}
 
 		$variants   = self::with_sidecars( $variants, $existing, $basedir );
+		$prefix     = Keys::prefix_of( $existing );
 		$uuid       = $existing['original']->meta['uuid'] ?? str_replace( '-', '', wp_generate_uuid4() );
 		$time       = (int) get_post_time( 'U', true, $attachment_id );
 		$keys       = [];
@@ -181,6 +182,7 @@ final class MediaHooks {
 			$own_uuid = $changed ? str_replace( '-', '', wp_generate_uuid4() ) : (string) ( $item->meta['uuid'] ?? $uuid );
 			$revision = $changed ? Keys::revision( $context['path'], $path ) : (string) ( $item->meta['revision'] ?? '' );
 			$key      = Keys::build( $context['path'], [
+				'prefix'   => $prefix,
 				'context'  => 'media',
 				'id'       => $attachment_id,
 				'filename' => wp_basename( $relative ),
@@ -263,6 +265,7 @@ final class MediaHooks {
 					'filename' => wp_basename( $relative ),
 					'uuid'     => $own_uuid,
 					'revision' => $revision,
+					'prefix'   => $prefix,
 				],
 			] );
 

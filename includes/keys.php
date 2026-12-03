@@ -20,7 +20,7 @@ final class Keys {
 		$time     = isset( $vars['time'] ) ? (int) $vars['time'] : time();
 
 		$replacements = [
-			'{prefix}'   => trim( (string) Settings::value( 'path_prefix', '' ), '/' ),
+			'{prefix}'   => trim( (string) ( $vars['prefix'] ?? Settings::value( 'path_prefix', '' ) ), '/' ),
 			'{file}'     => ltrim( (string) ( $vars['file'] ?? $filename ), '/' ),
 			'{Y}'        => gmdate( 'Y', $time ),
 			'{m}'        => gmdate( 'm', $time ),
@@ -56,6 +56,22 @@ final class Keys {
 	 */
 	public static function revision( string $template, string $path ): string {
 		return false === strpos( $template, '{uuid}' ) ? substr( (string) md5_file( $path ), 0, 10 ) : '';
+	}
+
+	/**
+	 * The folder a public file's key starts with: kept from what is already
+	 * stored, so that choosing another folder never moves a stored file.
+	 *
+	 * @param Items\Item[] $stored What is stored for the same source.
+	 */
+	public static function prefix_of( array $stored ): string {
+		foreach ( $stored as $item ) {
+			if ( $item && ! $item->is_private() ) {
+				// Stored before folders could be chosen: the automatic one.
+				return (string) ( $item->meta['prefix'] ?? Settings::automatic_path_prefix() );
+			}
+		}
+		return Settings::path_prefix();
 	}
 
 	/**
