@@ -6,6 +6,7 @@ use GemOffload\Contexts;
 use GemOffload\Http\StorageException;
 use GemOffload\Items\Item;
 use GemOffload\Integrations\Integrations;
+use GemOffload\Integrations\ProductCatalog;
 use GemOffload\Items\ItemRepository;
 use GemOffload\Jobs\DownloadBackJob;
 use GemOffload\Media\MediaHooks;
@@ -71,6 +72,7 @@ final class RestController {
 			'/queue/resume'        => [ 'POST', 'queue_resume' ],
 			'/queue/pause'         => [ 'POST', 'queue_pause' ],
 			'/menu'                => [ 'GET', 'menu' ],
+			'/products'            => [ 'GET', 'products' ],
 		];
 
 		foreach ( $routes as $route => $def ) {
@@ -269,6 +271,11 @@ final class RestController {
 		}
 
 		return null;
+	}
+
+	/** The built-in products and what each still needs: nothing, activating or installing. */
+	public static function products(): array {
+		return ProductCatalog::status();
 	}
 
 	private static function settings_payload(): array {
