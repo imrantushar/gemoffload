@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from 'react';
+import { useDispatch } from 'react-redux';
 import { ChevronRight } from 'lucide-react';
 import { __, sprintf } from '@wordpress/i18n';
 import GOSToggle from '@GOSComponents/GOSToggle';
 import GOSAlert from '@GOSComponents/GOSAlert';
 import BackupNotice from '@GOSComponents/BackupNotice';
 import StatusPill from '@GOSComponents/StatusPill';
+import { getSettings } from '@GOSRedux/Slices/settingSlice/settingSlice';
+import PendingProduct, { BuiltIn, useProducts } from './PendingProduct';
 import { SettingRow, SettingsGroup, slug } from './common';
 
 // PHP sends an empty map as [].
@@ -18,10 +21,13 @@ const OWN = 'GemOffload';
  * A plugin with one setting and nothing to open (`flat`) gets the same card
  * without the arrow.
  */
-const ProductGroup = ( { id, title, summary, open, onToggle, master, flat = false, children } ) => {
+const ProductGroup = ( { id, title, builtIn, summary, open, onToggle, master, flat = false, children } ) => {
 	const text = (
 		<span className="min-w-0">
-			<span className="block text-[15px] font-semibold">{ title }</span>
+			<span className="flex flex-wrap items-center gap-2 text-[15px] font-semibold">
+				{ title }
+				{ builtIn && <BuiltIn /> }
+			</span>
 			<span className="block text-[13px] font-normal text-[var(--gemoffload-font-secondary-color)]">{ summary }</span>
 		</span>
 	);
@@ -80,7 +86,9 @@ const Bucket = ( { visibility } ) => (
  * One card for each active product that stores files through GemOffload, with
  * a main switch and that product's own kinds of file.
  */
-const ProductsTab = ( { form, meta, setSetting, onOpenBackups, jumpTo } ) => {
+const ProductsTab = ( { form, meta, setSetting, isDirty, onOpenBackups, jumpTo } ) => {
+	const dispatch = useDispatch();
+	const { catalog, run, busy } = useProducts( () => dispatch( getSettings() ) );
 	// Every plugin starts closed; a search result that points at one opens it.
 	const [ open, setOpen ] = useState( {} );
 	useEffect( () => {
@@ -130,6 +138,12 @@ const ProductsTab = ( { form, meta, setSetting, onOpenBackups, jumpTo } ) => {
 		setContext( row.context, { enabled: current.enabled || value, kinds: { ...kinds, [ row.kind ]: value } } );
 	};
 
+	const builtIn = new Set( catalog.map( ( row ) => row.product ) );
+	// Products with nothing to set up here yet: not installed, switched off, or too old.
+	const pending = catalog
+		.filter( ( row ) => ! products.has( row.product ) )
+		.sort( ( a, b ) => [ 'active', 'inactive', 'missing' ].indexOf( a.state ) - [ 'active', 'inactive', 'missing' ].indexOf( b.state ) );
+
 	const needsPrivate = meta.contexts.some( ( c ) => c.source !== OWN && c.visibility === 'private' );
 
 	return (
@@ -153,7 +167,7 @@ const ProductsTab = ( { form, meta, setSetting, onOpenBackups, jumpTo } ) => {
 				</GOSAlert>
 			) }
 
-			{ products.size === 0 && (
+			{ products.size === 0 && pending.length === 0 && (
 				<p className="rounded-[8px] border border-[var(--gemoffload-border-color)] p-4 text-[13px] text-[var(--gemoffload-font-secondary-color)]">
 					{ __( 'No supported plugin is active. Activate Academy LMS, StoreEngine, TruePlayer, QuizPress, GemBoards, aBlocks Pro, Zaplane, ZenCommunity or another plugin that works with GemOffload, and it appears here.', 'gemoffload' ) }
 				</p>
@@ -170,6 +184,7 @@ const ProductsTab = ( { form, meta, setSetting, onOpenBackups, jumpTo } ) => {
 						<ProductGroup
 							key={ product }
 							flat
+							builtIn={ builtIn.has( product ) }
 							id={ `product-${ slug( product ) }` }
 							title={ product }
 							summary={ rows[ 0 ].description || rows[ 0 ].label }
@@ -189,6 +204,7 @@ const ProductsTab = ( { form, meta, setSetting, onOpenBackups, jumpTo } ) => {
 						key={ product }
 						id={ `product-${ name }` }
 						title={ product }
+						builtIn={ builtIn.has( product ) }
 						summary={
 							anyOn
 								? /* translators: 1: file types switched on, 2: all file types */
@@ -208,6 +224,10 @@ const ProductsTab = ( { form, meta, setSetting, onOpenBackups, jumpTo } ) => {
 					</ProductGroup>
 				);
 			} ) }
+
+			{ pending.map( ( row ) => (
+				<PendingProduct key={ row.product } row={ row } busy={ busy } isDirty={ isDirty } onRun={ run } />
+			) ) }
 
 			{ own.length > 0 && (
 				<SettingsGroup id="media-contexts" title={ __( 'Media library', 'gemoffload' ) }>
