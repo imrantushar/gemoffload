@@ -113,7 +113,7 @@ final class StoreEngine extends Integration {
 	public function register_context(): void {
 		Contexts::register( self::KEY, [
 			'label'       => __( 'StoreEngine downloadable files', 'gemoffload' ),
-			'description' => __( 'Files customers buy, and the other private files switched on below. Kept in the private bucket. A purchased download is handed out only through StoreEngine\'s download link, after it checks the order, then as a signed link that expires in minutes. Point-of-sale customer files, CSV imports and exports, settings transfers and invoice fonts stay on this server.', 'gemoffload' ),
+			'description' => __( 'Files customers buy, and the other private files switched on below. Kept in the private bucket. A purchased download is handed out only through StoreEngine\'s download link, after it checks the order, then as a signed link that expires in minutes. Point-of-sale customer files, CSV imports and exports, settings transfers and invoice fonts stay on this server; encrypted backups can include the customer files.', 'gemoffload' ),
 			'visibility'  => 'private',
 			'path'        => 'private/storeengine/{id}/{uuid}/{filename}',
 			'source'      => 'StoreEngine',

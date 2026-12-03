@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class FileList {
 
-	const FILE_COMPONENTS = [ 'plugins', 'themes', 'uploads', 'others', 'core', 'config' ];
+	const FILE_COMPONENTS = [ 'plugins', 'themes', 'uploads', 'others', 'core', 'config', Documents::COMPONENT ];
 
 	public static function root( string $component ): string {
 		switch ( $component ) {
@@ -28,6 +28,8 @@ final class FileList {
 				return wp_normalize_path( wp_get_upload_dir()['basedir'] );
 			case 'others':
 				return wp_normalize_path( WP_CONTENT_DIR );
+			case Documents::COMPONENT:
+				return Documents::dir();
 			default:
 				return untrailingslashit( wp_normalize_path( ABSPATH ) );
 		}
@@ -61,6 +63,10 @@ final class FileList {
 		}
 		if ( 'config' === $component ) {
 			return [ 'wp-config.php', '.htaccess' ];
+		}
+		if ( Documents::COMPONENT === $component ) {
+			// The files themselves, never whatever else is in the folder.
+			return Documents::names();
 		}
 		return [ '' ];
 	}

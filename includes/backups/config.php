@@ -16,7 +16,7 @@ final class Config {
 
 	const OPTION = 'gemoffload_backup_config';
 
-	const COMPONENTS = [ 'database', 'plugins', 'themes', 'uploads', 'others', 'core', 'config' ];
+	const COMPONENTS = [ 'database', 'plugins', 'themes', 'uploads', 'others', 'core', 'config', Documents::COMPONENT ];
 
 	const FREQUENCIES = [
 		'manual'      => 0,
@@ -235,6 +235,9 @@ final class Config {
 		}
 		if ( in_array( 'config', $config['components'], true ) && ! $config['encryption']['enabled'] ) {
 			throw new BackupException( __( 'wp-config.php holds your database password and secret keys. Switch encryption on to include it.', 'gemoffload' ) );
+		}
+		if ( in_array( Documents::COMPONENT, $config['components'], true ) && ! $config['encryption']['enabled'] ) {
+			throw new BackupException( __( 'Customer documents are identity papers. Switch encryption on to include them.', 'gemoffload' ) );
 		}
 		if ( isset( $data['destinations'] ) ) {
 			$config['destinations'] = self::sanitize_destinations( (array) $data['destinations'], $config['destinations'] );

@@ -111,6 +111,9 @@ final class Restore {
 				}
 			}
 		}
+		if ( empty( $args['verify'] ) && in_array( Documents::COMPONENT, $components, true ) && ! Documents::restorable() ) {
+			throw new BackupException( sprintf( /* translators: %s: folder */ __( 'The folder for customer documents, %s, can\'t be written. Make it writable, or restore without the documents.', 'gemoffload' ), Documents::dir() ) );
+		}
 		if ( ! $plan ) {
 			throw new BackupException( __( 'There is nothing to restore for the chosen parts.', 'gemoffload' ) );
 		}
@@ -505,14 +508,15 @@ final class Restore {
 		global $wpdb;
 		$moves = [];
 		try {
-			foreach ( [ 'plugins', 'themes', 'uploads', 'others', 'core' ] as $component ) {
+			foreach ( [ 'plugins', 'themes', 'uploads', 'others', 'core', Documents::COMPONENT ] as $component ) {
 				$staging = Workspace::base() . '/restore/' . $state['run'] . '/staging/' . $component;
 				if ( ! in_array( $component, $state['components'], true ) || ! is_dir( $staging ) ) {
 					continue;
 				}
 				$rollback = self::dir( $state, 'rollback/' . $component );
-				if ( 'core' === $component ) {
-					self::merge( $staging, FileList::root( 'core' ), $rollback, $moves );
+				if ( 'core' === $component || Documents::COMPONENT === $component ) {
+					// Added file by file: whatever else is in those folders stays.
+					self::merge( $staging, FileList::root( $component ), $rollback, $moves );
 				} else {
 					// A moved site keeps this server's cache and database drop-ins.
 					$moved_site = $state['manifest']['site']['abspath'] !== $state['current']['abspath'] || $state['manifest']['site']['home'] !== $state['current']['home'];
@@ -662,6 +666,9 @@ final class Restore {
 		// Replaced files stay until the next restore, in case they are wanted.
 		$base = Workspace::base() . '/restore/' . $state['run'];
 		Workspace::remove_tree( $base . '/files' );
+		// No second copy of identity documents is left inside the website folder.
+		Workspace::remove_tree( $base . '/staging/' . Documents::COMPONENT );
+		Workspace::remove_tree( $base . '/rollback/' . Documents::COMPONENT );
 		if ( ! in_array( 'config', $state['components'], true ) ) {
 			Workspace::remove_tree( $base . '/staging' );
 		}

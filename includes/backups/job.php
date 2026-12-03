@@ -53,6 +53,9 @@ final class Job {
 		if ( in_array( 'config', $components, true ) && ! $encrypt ) {
 			throw new BackupException( __( 'wp-config.php is only backed up with encryption on.', 'gemoffload' ) );
 		}
+		if ( in_array( Documents::COMPONENT, $components, true ) && ! $encrypt ) {
+			throw new BackupException( __( 'Customer documents are only backed up with encryption on.', 'gemoffload' ) );
+		}
 
 		$parent = null;
 		if ( ! empty( $args['incremental'] ) && array_intersect( $components, FileList::FILE_COMPONENTS ) ) {
