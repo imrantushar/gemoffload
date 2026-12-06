@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { __, sprintf } from '@wordpress/i18n';
 
-const PRODUCT = 'Academy LMS';
 const NS = '/gemoffload/v1/';
 
 // PHP sends an empty map as [].
@@ -32,7 +31,7 @@ const rowsOf = ( contexts, draft ) =>
 		return [ { id: context.key, context, label: context.label, description: context.description, on: enabled } ];
 	} );
 
-export default function CloudStorage() {
+export default function CloudStorage( { product, name } ) {
 	const [ data, setData ] = useState( null );
 	const [ draft, setDraft ] = useState( {} );
 	const [ state, setState ] = useState( { loading: true, saving: false, error: '', saved: false, backup: null } );
@@ -52,7 +51,7 @@ export default function CloudStorage() {
 			.catch( ( e ) => setState( ( s ) => ( { ...s, loading: false, error: e.message || __( 'Cloud storage settings could not be loaded.', 'gemoffload' ) } ) ) );
 	}, [] );
 
-	const contexts = ( data?.contexts || [] ).filter( ( c ) => c.product === PRODUCT );
+	const contexts = ( data?.contexts || [] ).filter( ( c ) => c.product === product );
 	const dirty = Object.keys( draft ).length > 0;
 
 	const stored = useCallback(
@@ -112,7 +111,7 @@ export default function CloudStorage() {
 		return <div className="gemoffload-academy"><p className="gemoffload-academy__error">{ state.error }</p></div>;
 	}
 
-	const adminUrl = window.GemOffloadAcademy?.adminUrl || '';
+	const adminUrl = window.GemOffloadProductSettings?.adminUrl || '';
 	const rows = rowsOf( contexts, draft );
 	const anyOn = contexts.some( ( c ) => stored( c ).enabled );
 	const connected = !! data?.settings?.enabled;
@@ -124,7 +123,7 @@ export default function CloudStorage() {
 			<div className="gemoffload-academy__head">
 				<div>
 					<h3 className="gemoffload-academy__title">{ __( 'Cloud storage', 'gemoffload' ) }</h3>
-					<p className="gemoffload-academy__muted">{ __( 'Choose which Academy files are stored in your cloud bucket. Powered by GemOffload.', 'gemoffload' ) }</p>
+					<p className="gemoffload-academy__muted">{ sprintf( /* translators: %s: product name. */ __( 'Choose which %s files are stored in your cloud bucket. Powered by GemOffload.', 'gemoffload' ), name ) }</p>
 				</div>
 				<button type="button" className="gemoffload-academy__save" disabled={ ! dirty || state.saving } onClick={ () => save() }>
 					{ state.saving ? __( 'Saving…', 'gemoffload' ) : __( 'Save changes', 'gemoffload' ) }
@@ -160,10 +159,10 @@ export default function CloudStorage() {
 			<div className="gemoffload-academy__card">
 				<div className="gemoffload-academy__row is-main">
 					<div>
-						<strong>{ __( 'Store Academy files in the cloud', 'gemoffload' ) }</strong>
+						<strong>{ sprintf( /* translators: %s: product name. */ __( 'Store %s files in the cloud', 'gemoffload' ), name ) }</strong>
 						<span>{ anyOn ? sprintf( /* translators: 1: file types on, 2: all file types */ __( '%1$d of %2$d file types on', 'gemoffload' ), onCount, rows.length ) : __( 'Off', 'gemoffload' ) }</span>
 					</div>
-					<Switch checked={ anyOn } onChange={ setProduct } label={ __( 'Store Academy files in the cloud', 'gemoffload' ) } />
+					<Switch checked={ anyOn } onChange={ setProduct } label={ sprintf( /* translators: %s: product name. */ __( 'Store %s files in the cloud', 'gemoffload' ), name ) } />
 				</div>
 				{ rows.map( ( row ) => (
 					<div className="gemoffload-academy__row" key={ row.id }>

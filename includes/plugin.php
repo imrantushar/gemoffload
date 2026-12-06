@@ -64,7 +64,7 @@ final class Plugin {
 		if ( is_admin() ) {
 			( new Menu() )->register();
 			( new Assets() )->register();
-			\GemOffload\Integrations\AcademySettings::init();
+			\GemOffload\Integrations\ProductSettings::init();
 			Notices::init();
 			Admin\MediaActions::init();
 		}

@@ -1,4 +1,4 @@
-// The Cloud storage tab inside Academy's settings. Uses Academy's colours so it
+// The Cloud storage tab inside a product's settings (Academy, StoreEngine, ZenCommunity). Uses Academy's colours so it
 // looks like the rest of that screen.
 .gemoffload-academy {
 	width: 100%;
@@ -54,7 +54,7 @@
 		margin-left: 4px;
 		font-size: 13px;
 		font-weight: 600;
-		color: var(--academy-primary-color, #7b68ee);
+		color: var(--academy-primary-color, var(--storeengine-primary-color, #7b68ee));
 		text-decoration: none;
 
 		&:hover {
@@ -69,7 +69,7 @@
 		padding: 0 16px;
 		border: 0;
 		border-radius: 4px;
-		background: var(--academy-primary-color, #7b68ee);
+		background: var(--academy-primary-color, var(--storeengine-primary-color, #7b68ee));
 		font-size: 13px;
 		font-weight: 600;
 		color: #fff;
@@ -94,7 +94,7 @@
 		background: transparent;
 		font-size: 13px;
 		font-weight: 600;
-		color: var(--academy-primary-color, #7b68ee);
+		color: var(--academy-primary-color, var(--storeengine-primary-color, #7b68ee));
 		cursor: pointer;
 	}
 
@@ -229,7 +229,7 @@
 		}
 
 		&.is-on {
-			background: var(--academy-primary-color, #7b68ee);
+			background: var(--academy-primary-color, var(--storeengine-primary-color, #7b68ee));
 
 			span {
 				transform: translateX(18px);
