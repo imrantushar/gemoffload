@@ -6,6 +6,7 @@ import GOSAlert from '@GOSComponents/GOSAlert';
 import BackupNotice from '@GOSComponents/BackupNotice';
 import StatusPill from '@GOSComponents/StatusPill';
 import { getSettings } from '@GOSRedux/Slices/settingSlice/settingSlice';
+import DeveloperGuide from './DeveloperGuide';
 import PendingProduct, { useProducts } from './PendingProduct';
 import { ProductRow, ProductSection } from './ProductRow';
 import { SettingRow, slug } from './common';
@@ -60,9 +61,13 @@ const ProductsTab = ( { form, meta, setSetting, isDirty, onOpenBackups, jumpTo }
 	const overrides = form.settings.contexts || {};
 	const own = meta.contexts.filter( ( c ) => c.source === OWN );
 
-	const products = meta.contexts
+	const grouped = meta.contexts
 		.filter( ( c ) => c.source !== OWN )
 		.reduce( ( map, c ) => map.set( c.product, [ ...( map.get( c.product ) || [] ), c ] ), new Map() );
+	// Plugins that registered themselves through GemOffload's public API.
+	const isThirdParty = ( contexts ) => contexts.every( ( c ) => c.third_party );
+	const products = new Map( [ ...grouped ].filter( ( [ , contexts ] ) => ! isThirdParty( contexts ) ) );
+	const thirdParty = new Map( [ ...grouped ].filter( ( [ , contexts ] ) => isThirdParty( contexts ) ) );
 
 	const stored = ( context ) => {
 		const o = overrides[ context.key ] || {};
@@ -98,51 +103,23 @@ const ProductsTab = ( { form, meta, setSetting, isDirty, onOpenBackups, jumpTo }
 		setContext( row.context, { enabled: current.enabled || value, kinds: { ...kinds, [ row.kind ]: value } } );
 	};
 
-	const builtIn = new Set( catalog.map( ( row ) => row.product ) );
+	const builtIn = new Set( catalog.filter( ( row ) => ! row.third_party ).map( ( row ) => row.product ) );
 	// Products with nothing to set up here yet: not installed, switched off, or too old.
-	const pending = catalog
-		.filter( ( row ) => ! products.has( row.product ) )
+	const notYet = catalog.filter( ( row ) => ! products.has( row.product ) && ! thirdParty.has( row.product ) );
+	const pendingBuiltIn = notYet.filter( ( row ) => ! row.third_party );
+	const pendingThirdParty = notYet.filter( ( row ) => row.third_party );
+	const pending = pendingBuiltIn
 		.sort( ( a, b ) => [ 'active', 'inactive', 'missing' ].indexOf( a.state ) - [ 'active', 'inactive', 'missing' ].indexOf( b.state ) );
 
-	const needsPrivate = meta.contexts.some( ( c ) => c.source !== OWN && c.visibility === 'private' );
-
-	return (
-		<>
-			<BackupNotice onOpenBackups={ onOpenBackups } />
-
-			{ meta.private_bucket?.exposed && (
-				<GOSAlert type="error">{ __( 'The private bucket is publicly readable, so no private files are uploaded. Block public access, then test the connection.', 'gemoffload' ) }</GOSAlert>
-			) }
-			{ needsPrivate && ! meta.private_bucket?.usable && ! meta.private_bucket?.exposed && (
-				<GOSAlert type="warning">{ __( 'Add a private bucket under Connection to protect private files. Until then they stay where they are.', 'gemoffload' ) }</GOSAlert>
-			) }
-
-			{ meta.old_address_failing?.length > 0 && (
-				<GOSAlert type="warning">
-					{ sprintf(
-						/* translators: %s: file extensions */
-						__( 'This server doesn\'t pass missing %s files to WordPress, so plugin files of these types also stay on the server, where their old address still opens them.', 'gemoffload' ),
-						meta.old_address_failing.join( ', ' )
-					) }
-				</GOSAlert>
-			) }
-
-			{ products.size === 0 && pending.length === 0 && (
-				<p className="rounded-[8px] border border-[var(--gemoffload-border-color)] p-4 text-[13px] text-[var(--gemoffload-font-secondary-color)]">
-					{ __( 'No supported plugin is active. Activate Academy LMS, StoreEngine, TruePlayer, QuizPress, GemBoards, aBlocks Pro, Zaplane, ZenCommunity or another plugin that works with GemOffload, and it appears here.', 'gemoffload' ) }
-				</p>
-			) }
-
-			{ products.size > 0 && (
-				<ProductSection title={ __( 'Active plugins', 'gemoffload' ) } count={ products.size }>
-					{ [ ...products ].map( ( [ product, contexts ] ) => {
+	const renderProducts = ( map ) =>
+		[ ...map ].map( ( [ product, contexts ] ) => {
 						const rows = rowsFor( contexts, overrides );
 						const onCount = rows.filter( ( r ) => r.on ).length;
 						const anyOn = contexts.some( ( c ) => stored( c ).enabled );
 						const single = rows.length === 1 && ! rows[ 0 ].kind;
 						const name = slug( product );
 						const toggle = <GOSToggle checked={ anyOn } onChange={ ( v ) => setProduct( contexts, v ) } label={ product } />;
-						const shared = { id: `product-${ name }`, icon: product, title: product, builtIn: builtIn.has( product ) };
+						const shared = { id: `product-${ name }`, icon: product, title: product, builtIn: builtIn.has( product ), thirdParty: thirdParty.has( product ) };
 
 						// One setting and nothing to open.
 						if ( single ) {
@@ -183,13 +160,54 @@ const ProductsTab = ( { form, meta, setSetting, isDirty, onOpenBackups, jumpTo }
 								) ) }
 							</ProductRow>
 						);
-					} ) }
-				</ProductSection>
+		} );
+
+	const needsPrivate = meta.contexts.some( ( c ) => c.source !== OWN && c.visibility === 'private' );
+
+	return (
+		<>
+			<BackupNotice onOpenBackups={ onOpenBackups } />
+
+			{ meta.private_bucket?.exposed && (
+				<GOSAlert type="error">{ __( 'The private bucket is publicly readable, so no private files are uploaded. Block public access, then test the connection.', 'gemoffload' ) }</GOSAlert>
+			) }
+			{ needsPrivate && ! meta.private_bucket?.usable && ! meta.private_bucket?.exposed && (
+				<GOSAlert type="warning">{ __( 'Add a private bucket under Connection to protect private files. Until then they stay where they are.', 'gemoffload' ) }</GOSAlert>
 			) }
 
+			{ meta.old_address_failing?.length > 0 && (
+				<GOSAlert type="warning">
+					{ sprintf(
+						/* translators: %s: file extensions */
+						__( 'This server doesn\'t pass missing %s files to WordPress, so plugin files of these types also stay on the server, where their old address still opens them.', 'gemoffload' ),
+						meta.old_address_failing.join( ', ' )
+					) }
+				</GOSAlert>
+			) }
+
+			{ products.size === 0 && thirdParty.size === 0 && pending.length === 0 && pendingThirdParty.length === 0 && (
+				<p className="rounded-[8px] border border-[var(--gemoffload-border-color)] p-4 text-[13px] text-[var(--gemoffload-font-secondary-color)]">
+					{ __( 'No supported plugin is active. Activate Academy LMS, StoreEngine, TruePlayer, QuizPress, GemBoards, aBlocks Pro, Zaplane, ZenCommunity or another plugin that works with GemOffload, and it appears here.', 'gemoffload' ) }
+				</p>
+			) }
+
+			{ products.size > 0 && (
+				<ProductSection title={ __( 'Active plugins', 'gemoffload' ) } count={ products.size }>
+					{ renderProducts( products ) }
+				</ProductSection>
+			) }
 			{ pending.length > 0 && (
 				<ProductSection title={ __( 'Not in use yet', 'gemoffload' ) } count={ pending.length }>
 					{ pending.map( ( row ) => (
+						<PendingProduct key={ row.product } row={ row } busy={ busy } isDirty={ isDirty } onRun={ run } />
+					) ) }
+				</ProductSection>
+			) }
+
+			{ ( thirdParty.size > 0 || pendingThirdParty.length > 0 ) && (
+				<ProductSection title={ __( 'Third-party integrations', 'gemoffload' ) } count={ thirdParty.size + pendingThirdParty.length }>
+					{ renderProducts( thirdParty ) }
+					{ pendingThirdParty.map( ( row ) => (
 						<PendingProduct key={ row.product } row={ row } busy={ busy } isDirty={ isDirty } onRun={ run } />
 					) ) }
 				</ProductSection>
@@ -213,6 +231,8 @@ const ProductsTab = ( { form, meta, setSetting, isDirty, onOpenBackups, jumpTo }
 					) ) }
 				</ProductSection>
 			) }
+
+			<DeveloperGuide />
 		</>
 	);
 };

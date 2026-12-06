@@ -1,5 +1,5 @@
 import React from 'react';
-import { Blocks, ChevronDown, CirclePlay, GraduationCap, Image, ListChecks, Lock, Puzzle, SquareKanban, Store, Users, Workflow } from 'lucide-react';
+import { Blocks, ChevronDown, CirclePlay, Code, GraduationCap, Image, ListChecks, Lock, Puzzle, SquareKanban, Store, Users, Workflow } from 'lucide-react';
 import { __ } from '@wordpress/i18n';
 
 const ICONS = {
@@ -11,6 +11,7 @@ const ICONS = {
 	TruePlayer: CirclePlay,
 	QuizPress: ListChecks,
 	GemBoards: SquareKanban,
+	developer: Code,
 	media: Image,
 	'media-private': Lock,
 };
@@ -18,6 +19,12 @@ const ICONS = {
 export const BuiltIn = () => (
 	<span className="whitespace-nowrap rounded-full bg-[var(--gemoffload-primary)] px-2 py-0.5 text-[11px] font-medium leading-[1.4] text-white">
 		{ __( 'Built in', 'gemoffload' ) }
+	</span>
+);
+
+export const ThirdParty = () => (
+	<span className="whitespace-nowrap rounded-full border border-[var(--gemoffload-border-color)] px-2 py-0.5 text-[11px] font-medium leading-[1.4] text-[var(--gemoffload-font-secondary-color)]">
+		{ __( 'Third-party integration', 'gemoffload' ) }
 	</span>
 );
 
@@ -37,7 +44,7 @@ export const ProductSection = ( { id, title, count, children } ) => (
  * With children the row opens and closes them; without, it keeps the arrow's
  * space so the controls of every row line up. `muted` is for what is not in use.
  */
-export const ProductRow = ( { id, icon, title, builtIn = false, summary, muted = false, aside, open = false, onToggle, children } ) => {
+export const ProductRow = ( { id, icon, title, builtIn = false, thirdParty = false, summary, muted = false, aside, open = false, onToggle, children } ) => {
 	const Icon = ICONS[ icon ] || Puzzle;
 	const expandable = !! onToggle;
 	const main = (
@@ -49,6 +56,7 @@ export const ProductRow = ( { id, icon, title, builtIn = false, summary, muted =
 				<span className="flex flex-wrap items-center gap-2 text-[14px] font-semibold">
 					{ title }
 					{ builtIn && <BuiltIn /> }
+					{ thirdParty && <ThirdParty /> }
 				</span>
 				<span className="mt-0.5 block max-w-[520px] text-[13px] font-normal leading-[1.5] text-[var(--gemoffload-font-secondary-color)]">{ summary }</span>
 			</span>

@@ -78,8 +78,12 @@ const PendingProduct = ( { row, busy, isDirty, onRun } ) => {
 		</button>
 	);
 
+	// Plugins by other makers get a placeholder only: GemOffload doesn't install or
+	// activate them. Once one is active it moves up, with its own switch.
 	let action = null;
-	if ( 'inactive' === row.state && row.can_activate ) {
+	if ( row.third_party ) {
+		action = null;
+	} else if ( 'inactive' === row.state && row.can_activate ) {
 		action = button( 'activate', Power, working ? __( 'Activating…', 'gemoffload' ) : __( 'Activate', 'gemoffload' ) );
 	} else if ( 'missing' === row.state && row.can_install ) {
 		action = button( 'install', Download, working ? __( 'Installing…', 'gemoffload' ) : __( 'Install', 'gemoffload' ) );
@@ -93,7 +97,7 @@ const PendingProduct = ( { row, busy, isDirty, onRun } ) => {
 		);
 	}
 
-	return <ProductRow id={ `product-${ slug( row.product ) }` } icon={ row.product } title={ row.product } builtIn muted summary={ summaryOf( row ) } aside={ action } />;
+	return <ProductRow id={ `product-${ slug( row.product ) }` } icon={ row.product } title={ row.product } builtIn={ ! row.third_party } thirdParty={ !! row.third_party } muted summary={ summaryOf( row ) } aside={ action } />;
 };
 
 export default PendingProduct;

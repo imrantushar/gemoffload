@@ -6,7 +6,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * The Kodezen products GemOffload has built-in support for, and what each one
+ * The products GemOffload supports (Kodezen's own, and a few by other makers), and what each one
  * still needs on this site: nothing, switching on, or installing.
  */
 final class ProductCatalog {
@@ -36,14 +36,22 @@ final class ProductCatalog {
 			'TruePlayer'   => [ $plugin( 'trueplayer/trueplayer.php', 'TruePlayer', 'trueplayer', 'https://true-player.net/' ) ],
 			'QuizPress'    => [ $plugin( 'quizpress/quizpress.php', 'QuizPress', 'quizpress', 'https://quizpress.pro/' ) ],
 			'GemBoards'    => [ $plugin( 'gemboards/gemboards.php', 'GemBoards', 'gemboards', 'https://gemboards.com/' ) ],
+			// Made by others; GemOffload supports them without their involvement.
+			'Tutor LMS'        => [ $plugin( 'tutor/tutor.php', 'Tutor LMS', 'tutor', 'https://tutorlms.com/' ) ],
+			'WooCommerce'      => [ $plugin( 'woocommerce/woocommerce.php', 'WooCommerce', 'woocommerce', 'https://woocommerce.com/' ) ],
+			'BuddyPress'       => [ $plugin( 'buddypress/bp-loader.php', 'BuddyPress', 'buddypress', 'https://wordpress.org/plugins/buddypress/' ) ],
+			'Fluent Community' => [ $plugin( 'fluent-community/fluent-community.php', 'Fluent Community', 'fluent-community', 'https://wordpress.org/plugins/fluent-community/' ) ],
 		];
 	}
+
+	/** Products in products() that other makers publish. */
+	const THIRD_PARTY = [ 'Tutor LMS', 'WooCommerce', 'Fluent Community', 'BuddyPress' ];
 
 	/**
 	 * One row per product. state is active, inactive (installed, switched off)
 	 * or missing; plugin, label, slug and url describe the plugin it needs next.
 	 *
-	 * @return array<int,array{product:string,state:string,plugin:string,label:string,slug:string,url:string,can_install:bool,can_activate:bool}>
+	 * @return array<int,array{product:string,third_party:bool,state:string,plugin:string,label:string,slug:string,url:string,can_install:bool,can_activate:bool}>
 	 */
 	public static function status(): array {
 		if ( ! function_exists( 'get_plugins' ) ) {
@@ -55,6 +63,7 @@ final class ProductCatalog {
 		foreach ( self::products() as $product => $plugins ) {
 			$row = [
 				'product'      => $product,
+				'third_party'  => in_array( $product, self::THIRD_PARTY, true ),
 				'state'        => 'active',
 				'plugin'       => '',
 				'label'        => $product,
