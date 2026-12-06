@@ -53,7 +53,7 @@ final class Integrations {
 		 * @param array[] $configs One array for each integration.
 		 */
 		// Plugins described the same way, shipped with GemOffload.
-		$shipped = [];
+		$shipped = [ TutorLms::config() ];
 
 		foreach ( (array) apply_filters( 'gemoffload/third_party_integrations', $shipped ) as $config ) {
 			$integration = is_array( $config ) ? ThirdPartyIntegration::from_array( $config ) : null;
