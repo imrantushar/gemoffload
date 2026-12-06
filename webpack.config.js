@@ -15,6 +15,8 @@ module.exports = {
 	...defaultConfig,
 	entry: {
 		app: path.resolve( __dirname, 'dev_gemoffload/app.js' ),
+		// Loaded on Academy's settings screen, not in GemOffload's own app.
+		academy: path.resolve( __dirname, 'dev_gemoffload/academy/index.js' ),
 	},
 	output: {
 		filename: `[name].${ GEMOFFLOAD_VERSION }.js`,
