@@ -5,5 +5,5 @@
 		'react-jsx-runtime',
 		'wp-i18n'
 	),
-	'version' => 'bb06be27853f938d3fb4'
+	'version' => 'e3a6f02add39c5c9d9ef'
 );
