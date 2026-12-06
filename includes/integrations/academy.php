@@ -105,8 +105,12 @@ final class Academy extends Integration {
 		];
 	}
 
+	/**
+	 * No page of its own under the Academy menu: the switches live in Academy's
+	 * Settings, on the Cloud storage tab.
+	 */
 	public function menu_slug(): string {
-		return 'academy';
+		return '';
 	}
 
 	public function request_marker(): string {
