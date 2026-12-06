@@ -62,6 +62,8 @@ final class Contexts {
 			'kinds'       => [],
 			// Which card it appears under; contexts of one product share it.
 			'product'     => '',
+			// Registered by another plugin, not one of the built-in products.
+			'third_party' => false,
 			// New protections for existing sites start switched off.
 			'opt_in'      => false,
 			// Private files only: delete the local copy once it is verified.

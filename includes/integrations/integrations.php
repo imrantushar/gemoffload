@@ -46,6 +46,26 @@ final class Integrations {
 		 */
 		$candidates = (array) apply_filters( 'gemoffload/integrations', [ new Academy(), new StoreEngine(), new TruePlayer(), new QuizPress(), new GemBoards(), new ABlocks(), new ZaplaneInbox(), new ZaplaneExports(), new ZenCommunity() ] );
 
+		/**
+		 * Filters the integrations other plugins describe with a plain array.
+		 * See docs/public-api.md, "Keep media library files private".
+		 *
+		 * @param array[] $configs One array for each integration.
+		 */
+		// Plugins described the same way, shipped with GemOffload.
+		$shipped = [];
+
+		foreach ( (array) apply_filters( 'gemoffload/third_party_integrations', $shipped ) as $config ) {
+			$integration = is_array( $config ) ? ThirdPartyIntegration::from_array( $config ) : null;
+			$taken       = false;
+			foreach ( $candidates as $existing ) {
+				$taken = $taken || ( $integration && $existing instanceof Integration && $existing->key() === $integration->key() );
+			}
+			if ( $integration && ! $taken ) {
+				$candidates[] = $integration;
+			}
+		}
+
 		foreach ( $candidates as $integration ) {
 			if ( $integration instanceof Integration && $integration->detected() ) {
 				$integration->register_context();

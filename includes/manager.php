@@ -61,7 +61,13 @@ final class Manager {
 		self::$driver = null;
 	}
 
+	/**
+	 * The way for other plugins to register file contexts. Built-in products
+	 * register through Contexts directly, so anything arriving here is shown
+	 * on Settings → Plugins as a third-party integration.
+	 */
 	public static function register_context( string $key, array $args ): void {
+		$args['third_party'] = true;
 		Contexts::register( $key, $args );
 	}
 
