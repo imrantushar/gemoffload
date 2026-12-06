@@ -44,7 +44,7 @@ final class Integrations {
 		 *
 		 * @param Integration[] $integrations
 		 */
-		$candidates = (array) apply_filters( 'gemoffload/integrations', [ new Academy(), new StoreEngine(), new TruePlayer(), new QuizPress(), new GemBoards(), new ABlocks(), new ZaplaneInbox(), new ZaplaneExports(), new ZenCommunity() ] );
+		$candidates = (array) apply_filters( 'gemoffload/integrations', [ new Academy(), new StoreEngine(), new TruePlayer(), new QuizPress(), new GemBoards(), new ABlocks(), new ZaplaneInbox(), new ZaplaneExports(), new ZenCommunity(), new FluentCommunity() ] );
 
 		/**
 		 * Filters the integrations other plugins describe with a plain array.
