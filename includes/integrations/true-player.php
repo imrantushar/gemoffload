@@ -84,10 +84,6 @@ final class TruePlayer extends Integration {
 		];
 	}
 
-	public function menu_slug(): string {
-		return 'trueplayer';
-	}
-
 	public function request_marker(): string {
 		return 'trueplayer';
 	}
