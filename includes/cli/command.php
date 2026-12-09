@@ -1,6 +1,7 @@
 <?php
 namespace GemOffload\Cli;
 
+use GemOffload\Backups\Readiness;
 use GemOffload\Http\StorageException;
 use GemOffload\Items\Item;
 use GemOffload\Items\ItemRepository;
@@ -70,12 +71,21 @@ final class Command {
 	 * [--limit=<number>]
 	 * : Stop after this many attachments.
 	 *
+	 * [--i-have-a-backup]
+	 * : Go ahead without a recent GemOffload backup, because you have one of your own.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp gemoffload migrate --sync
 	 */
 	public function migrate( array $args, array $assoc ): void {
 		$this->require_available();
+
+		// Moving every existing file needs a way back.
+		$unsafe = Readiness::guard( ! empty( $assoc['i-have-a-backup'] ) );
+		if ( $unsafe ) {
+			WP_CLI::error( $unsafe->get_error_message() . ' Run "wp gemoffload backup create --components=database,uploads", or add --i-have-a-backup if you have one of your own.' );
+		}
 
 		$sync  = ! empty( $assoc['sync'] );
 		$limit = isset( $assoc['limit'] ) ? (int) $assoc['limit'] : 0;

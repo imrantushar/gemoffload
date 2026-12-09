@@ -116,6 +116,13 @@ final class S3CompatibleDriver implements StorageProvider {
 		}
 	}
 
+	/** Bytes $from to $to (inclusive) of an object. */
+	public function get_range( string $bucket, string $key, int $from, int $to ): string {
+		$response = $this->call( 'GET', $bucket, $key, [], [ 'range' => "bytes={$from}-{$to}" ], '', [ 'timeout' => 300 ] );
+		// A service that ignores Range sends the whole object.
+		return 200 === $response['status'] ? substr( $response['body'], $from, $to - $from + 1 ) : $response['body'];
+	}
+
 	public function delete_many( string $bucket, array $keys ): array {
 		$keys = array_values( array_unique( array_filter( array_map( 'strval', $keys ) ) ) );
 		if ( empty( $keys ) ) {

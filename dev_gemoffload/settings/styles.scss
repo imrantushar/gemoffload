@@ -1,0 +1,249 @@
+// The Cloud storage tab inside a product's settings (Academy, StoreEngine, ZenCommunity). Uses Academy's colours so it
+// looks like the rest of that screen.
+.gemoffload-academy {
+	width: 100%;
+
+	&__head {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 16px;
+		margin-bottom: 14px;
+	}
+
+	&__title {
+		margin: 0 0 2px;
+		font-size: 18px;
+		font-weight: 600;
+		color: var(--academy-text-color-black, #1d2939);
+	}
+
+	&__muted {
+		margin: 0;
+		font-size: 13px;
+		line-height: 1.5;
+		color: var(--academy-secondary-gray-color, #667085);
+	}
+
+	&__status {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 10px;
+		margin-bottom: 14px;
+	}
+
+	&__pill {
+		padding: 3px 10px;
+		border-radius: 999px;
+		font-size: 12px;
+		font-weight: 600;
+
+		&.is-ok {
+			background: #e7f8ef;
+			color: #067647;
+		}
+
+		&.is-warn {
+			background: #fef3e2;
+			color: #b54708;
+		}
+	}
+
+	&__link {
+		margin-left: 4px;
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--academy-primary-color, var(--storeengine-primary-color, #7b68ee));
+		text-decoration: none;
+
+		&:hover {
+			text-decoration: underline;
+		}
+	}
+
+	&__save {
+		display: inline-flex;
+		align-items: center;
+		height: 34px;
+		padding: 0 16px;
+		border: 0;
+		border-radius: 4px;
+		background: var(--academy-primary-color, var(--storeengine-primary-color, #7b68ee));
+		font-size: 13px;
+		font-weight: 600;
+		color: #fff;
+		text-decoration: none;
+		cursor: pointer;
+		white-space: nowrap;
+
+		&:disabled {
+			opacity: 0.5;
+			cursor: not-allowed;
+		}
+
+		&:hover:not(:disabled) {
+			color: #fff;
+			opacity: 0.92;
+		}
+	}
+
+	&__later {
+		padding: 6px;
+		border: 0;
+		background: transparent;
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--academy-primary-color, var(--storeengine-primary-color, #7b68ee));
+		cursor: pointer;
+	}
+
+	&__notice {
+		margin: 0 0 12px;
+		padding: 10px 14px;
+		border: 1px solid #fedf89;
+		border-radius: 8px;
+		background: #fffaeb;
+		font-size: 13px;
+		color: #93370d;
+
+		p {
+			margin: 0 0 8px;
+		}
+
+		&.is-ask {
+			border-color: #fec84b;
+		}
+	}
+
+	&__actions {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	&__error {
+		margin: 0 0 12px;
+		font-size: 13px;
+		color: #d92d20;
+	}
+
+	&__ok {
+		margin: 0 0 12px;
+		font-size: 13px;
+		font-weight: 600;
+		color: #067647;
+	}
+
+	&__card {
+		border: 1px solid var(--academy-border-color, #e4e7ec);
+		border-radius: 12px;
+		background: var(--academy-surface-color, #fff);
+		overflow: hidden;
+	}
+
+	&__row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 24px;
+		padding: 16px 20px;
+
+		& + & {
+			border-top: 1px solid var(--academy-border-color, #e4e7ec);
+		}
+
+		&.is-main {
+			background: var(--academy-gray-color, #f9fafb);
+		}
+
+		> div:first-child {
+			min-width: 0;
+			max-width: 560px;
+		}
+
+		strong {
+			display: block;
+			font-size: 14px;
+			font-weight: 600;
+			color: var(--academy-text-color-black, #1d2939);
+		}
+
+		span {
+			display: block;
+			margin-top: 2px;
+			font-size: 13px;
+			line-height: 1.5;
+			color: var(--academy-secondary-gray-color, #667085);
+		}
+	}
+
+	&__aside {
+		display: flex;
+		flex: 0 0 auto;
+		align-items: center;
+		gap: 14px;
+	}
+
+	&__tag {
+		margin: 0;
+		padding: 2px 9px;
+		border-radius: 999px;
+		font-size: 11.5px;
+		font-weight: 600;
+
+		&.is-private {
+			background: #fef3e2;
+			color: #b54708;
+		}
+
+		&.is-public {
+			background: #e7f8ef;
+			color: #067647;
+		}
+	}
+
+	&__switch {
+		position: relative;
+		flex: 0 0 auto;
+		width: 40px;
+		height: 22px;
+		padding: 0;
+		border: 0;
+		border-radius: 999px;
+		background: #d0d5dd;
+		cursor: pointer;
+		transition: background 0.15s ease;
+
+		span {
+			position: absolute;
+			top: 2px;
+			left: 2px;
+			width: 18px;
+			height: 18px;
+			margin: 0;
+			border-radius: 50%;
+			background: #fff;
+			box-shadow: 0 1px 2px rgba(16, 24, 40, 0.3);
+			transition: transform 0.15s ease;
+		}
+
+		&.is-on {
+			background: var(--academy-primary-color, var(--storeengine-primary-color, #7b68ee));
+
+			span {
+				transform: translateX(18px);
+			}
+		}
+	}
+
+	@media (max-width: 782px) {
+		&__row {
+			flex-wrap: wrap;
+		}
+
+		&__head {
+			flex-wrap: wrap;
+		}
+	}
+}

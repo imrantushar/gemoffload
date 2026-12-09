@@ -2,10 +2,13 @@
 namespace GemOffload;
 
 use GemOffload\Http\StorageException;
+use GemOffload\Items\Fingerprint;
 use GemOffload\Items\Item;
+use GemOffload\Items\LocalCopy;
 use GemOffload\Items\ItemRepository;
 use GemOffload\Jobs\Queue;
 use GemOffload\Media\PrivateDelivery;
+use GemOffload\Media\UrlRewriter;
 use GemOffload\Providers\Endpoint;
 use GemOffload\Providers\S3CompatibleDriver;
 use WP_Error;
@@ -23,6 +26,10 @@ if ( ! defined( 'ABSPATH' ) ) {
  *   $url = Manager::temporary_url( Ref::of( 'storeengine.download', 42 ), [ 'filename' => 'Guide.pdf' ] );
  */
 final class Manager {
+
+	/** Version of the public methods and hooks, described in docs/public-api.md. */
+	const API_VERSION = 1;
+
 
 	const FEATURES = [ 'upload', 'url', 'temporary_url', 'stream', 'delete', 'status', 'contexts', 'multipart' ];
 
@@ -54,7 +61,13 @@ final class Manager {
 		self::$driver = null;
 	}
 
+	/**
+	 * The way for other plugins to register file contexts. Built-in products
+	 * register through Contexts directly, so anything arriving here is shown
+	 * on Settings → Plugins as a third-party integration.
+	 */
 	public static function register_context( string $key, array $args ): void {
+		$args['third_party'] = true;
 		Contexts::register( $key, $args );
 	}
 
@@ -77,7 +90,18 @@ final class Manager {
 		if ( ! $context['enabled'] ) {
 			return new WP_Error( 'gemoffload_context_disabled', __( 'This kind of file is switched off in the storage settings.', 'gemoffload' ) );
 		}
+		$variant    = $opts['variant'] ?? 'original';
+		$visibility = 'private' === ( $opts['visibility'] ?? $context['visibility'] ) ? 'private' : 'public';
+		$existing   = ItemRepository::find_variant( $ref->context, $ref->id, $variant );
+
+		if ( 'private' === $visibility && ! Settings::has_private_bucket() ) {
+			return new WP_Error( 'gemoffload_no_private_bucket', __( 'Private files need a private bucket that is not publicly readable. Add one under Settings → Connection.', 'gemoffload' ) );
+		}
 		if ( ! is_readable( $path ) ) {
+			// Already stored, and the local copy was removed on purpose.
+			if ( $existing && $existing->local_path === $path && $existing->is_synced() && 'removed' === $existing->local_state && $existing->visibility === $visibility ) {
+				return $existing;
+			}
 			return new WP_Error( 'gemoffload_missing_file', __( 'The file to upload does not exist.', 'gemoffload' ) );
 		}
 
@@ -86,26 +110,29 @@ final class Manager {
 			return new WP_Error( 'gemoffload_too_large', __( 'The file is larger than this context allows.', 'gemoffload' ) );
 		}
 
-		$variant    = $opts['variant'] ?? 'original';
-		$visibility = $opts['visibility'] ?? $context['visibility'];
-		$filename   = $opts['filename'] ?? wp_basename( $path );
-		$existing   = ItemRepository::find_variant( $ref->context, $ref->id, $variant );
+		$filename = $opts['filename'] ?? wp_basename( $path );
+		$changed  = $existing && $existing->is_synced() && ( $existing->local_path !== $path || Fingerprint::changed( $existing ) );
 
 		// Re-uploading the same file to the same place is a no-op.
-		if ( $existing && $existing->local_path === $path && $existing->is_synced() && $existing->size_bytes === $size ) {
+		if ( $existing && ! $changed && $existing->is_synced() && $existing->visibility === $visibility ) {
 			return $existing;
 		}
 
-		// Reuse the random segment, so re-uploading the same file replaces its
-		// object instead of leaving the old one behind.
-		$uuid = $existing->meta['uuid'] ?? str_replace( '-', '', wp_generate_uuid4() );
+		// An unfinished upload keeps its random segment, so a retry reuses the
+		// same object. Changed content gets a new key: a stored object is never
+		// overwritten, so no cache can serve the old bytes under the new name.
+		$uuid     = ! $changed && isset( $existing->meta['uuid'] ) ? $existing->meta['uuid'] : str_replace( '-', '', wp_generate_uuid4() );
+		$revision = Keys::revision_for( $context['path'], $path, $existing, (bool) $changed );
+		$prefix   = Keys::prefix_of( $existing ? [ $existing ] : [] );
 
 		$key = Keys::build( $context['path'], [
+			'prefix'   => $prefix,
 			'context'  => $ref->context,
 			'id'       => $ref->id,
 			'filename' => $filename,
 			'file'     => Keys::relative_to_uploads( $path ) ?: $filename,
 			'uuid'     => $uuid,
+			'revision' => $revision,
 		] );
 
 		// A row that was ever sent to the bucket may have left an object there.
@@ -132,6 +159,8 @@ final class Manager {
 				'context'  => $ref->context,
 				'filename' => $filename,
 				'uuid'     => $uuid,
+				'revision' => $revision,
+				'prefix'   => $prefix,
 			],
 		] );
 
@@ -285,6 +314,64 @@ final class Manager {
 
 	public static function item( Ref $ref, string $variant = 'original' ): ?Item {
 		return ItemRepository::find_variant( $ref->context, $ref->id, $variant );
+	}
+
+	/**
+	 * A path to read the file from, downloading it when the local copy was
+	 * removed. Works on any request, front end included. Private files are
+	 * fetched into a temporary folder, never back into uploads; don't keep the
+	 * path beyond the current request.
+	 *
+	 * @return string|WP_Error
+	 */
+	public static function local_copy( Ref $ref, string $variant = 'original' ) {
+		$item = ItemRepository::find_variant( $ref->context, $ref->id, $variant );
+		if ( ! $item ) {
+			return new WP_Error( 'gemoffload_not_found', __( 'This file is not in cloud storage.', 'gemoffload' ) );
+		}
+		return LocalCopy::path( $item );
+	}
+
+	/**
+	 * The stored file recorded for a path on this server, or null.
+	 */
+	public static function find_by_path( string $path ): ?Item {
+		return ItemRepository::find_by_path( $path );
+	}
+
+	/**
+	 * What to link to for a file known by its local path: the public cloud URL,
+	 * or the access-checked link for a private file. Null when it isn't stored
+	 * yet, so the caller keeps its own URL.
+	 */
+	public static function url_for_path( string $path ): ?string {
+		$item = self::find_by_path( $path );
+		return $item && $item->is_synced() ? UrlRewriter::cloud_url( $item ) : null;
+	}
+
+	/**
+	 * The link to print into a page for a private file. It runs the access
+	 * check on every click and only then creates a signed URL.
+	 */
+	public static function access_url( Ref $ref, string $variant = 'original' ): ?string {
+		$item = ItemRepository::find_variant( $ref->context, $ref->id, $variant );
+		return $item && $item->is_synced() && $item->is_private() ? PrivateDelivery::url( $item ) : null;
+	}
+
+	/**
+	 * Stored files, newest first.
+	 *
+	 * @param array $args context, id, status, page, per_page (up to 100).
+	 * @return array{items:Item[],total:int}
+	 */
+	public static function items( array $args = [] ): array {
+		return ItemRepository::query( $args );
+	}
+
+	/** A file's path inside uploads, or its name when it lives elsewhere. */
+	public static function relative_name( Item $item ): string {
+		$relative = Keys::relative_to_uploads( $item->local_path );
+		return '' !== $relative ? $relative : $item->filename();
 	}
 
 	/**

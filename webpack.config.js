@@ -15,6 +15,8 @@ module.exports = {
 	...defaultConfig,
 	entry: {
 		app: path.resolve( __dirname, 'dev_gemoffload/app.js' ),
+		// Loaded on the settings screens of Academy, StoreEngine and ZenCommunity.
+		settings: path.resolve( __dirname, 'dev_gemoffload/settings/index.js' ),
 	},
 	output: {
 		filename: `[name].${ GEMOFFLOAD_VERSION }.js`,
