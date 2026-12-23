@@ -21,6 +21,10 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Files attached to a membership plan are made private the same way and open
  * for the plan's members.
  *
+ * Documents suppliers send through StoreEngine Pro's supplier portal (licences,
+ * certificates, the certificate of a shipment line) are made private and open
+ * for store staff alone: one supplier's papers are never another's.
+ *
  * A product's downloadable files go to the private bucket: media library
  * files are moved there, files kept outside the media library (for example
  * in storeengine_uploads) are copied there and also stay on the server.
@@ -51,6 +55,9 @@ final class StoreEngine extends Integration {
 
 	/** Download name StoreEngine settled on for the current request. */
 	private string $filename = '';
+
+	/** @var int[]|null Attachments of supplier documents and certificates, read once per request. */
+	private ?array $supplier_files = null;
 
 	public function key(): string {
 		return self::KEY;
@@ -87,6 +94,11 @@ final class StoreEngine extends Integration {
 			'return_photos'   => [
 				'label'       => __( 'Return photos', 'gemoffload' ),
 				'description' => __( 'Photos and videos customers send with a return. Opened only by that customer and store staff.', 'gemoffload' ),
+				'opt_in'      => true,
+			],
+			'supplier_documents' => [
+				'label'       => __( 'Supplier documents', 'gemoffload' ),
+				'description' => __( 'Licences, certificates and other papers suppliers upload in StoreEngine Pro\'s supplier portal, and the certificates of their shipments. Made private and opened only by store staff.', 'gemoffload' ),
 				'opt_in'      => true,
 			],
 			'membership_files' => [
@@ -171,6 +183,11 @@ final class StoreEngine extends Integration {
 	public function after_rest( $response, $handler, $request ) {
 		if ( $request instanceof \WP_REST_Request && 'GET' !== $request->get_method() && false !== strpos( $request->get_route(), 'storeengine' ) && preg_match( '#reward|campaign#', $request->get_route() ) && $this->kind_on( 'reward_files' ) ) {
 			$this->protect( $this->reward_ids() );
+		}
+		// Supplier documents, and the certificates sent with a shipment: StoreEngine Pro fires nothing when they are saved.
+		if ( $request instanceof \WP_REST_Request && 'GET' !== $request->get_method() && preg_match( '#^/storeengine/v1/(portal/documents|supplier-portal/(documents|purchase-orders/\d+/shipments))#', $request->get_route() ) && $this->kind_on( 'supplier_documents' ) ) {
+			$this->supplier_files = null;
+			$this->protect( $this->supplier_file_ids() );
 		}
 		return $response;
 	}
@@ -374,6 +391,9 @@ final class StoreEngine extends Integration {
 				$reasons[] = sprintf( __( 'Download of membership plan "%s"', 'gemoffload' ), get_the_title( $plan_id ) );
 			}
 		}
+		if ( $this->kind_on( 'supplier_documents', $all_kinds ) && in_array( $attachment_id, $this->supplier_file_ids(), true ) ) {
+			$reasons[] = __( 'Supplier document', 'gemoffload' );
+		}
 		if ( $this->kind_on( 'return_photos', $all_kinds ) ) {
 			foreach ( $this->returns_with( $attachment_id ) as $return ) {
 				/* translators: %d: return number */
@@ -387,8 +407,9 @@ final class StoreEngine extends Integration {
 	 * Downloads and rewards are only handed out through StoreEngine's checked
 	 * links, which go straight to a signed URL, so the plain private link opens
 	 * them for editors and admins alone. A return photo also opens for the
-	 * customer who sent it and for staff who handle orders, and a membership
-	 * plan's file for the members StoreEngine currently lets in.
+	 * customer who sent it and for staff who handle orders, a membership
+	 * plan's file for the members StoreEngine currently lets in, and a supplier
+	 * document for shop managers.
 	 */
 	public function grants( int $attachment_id ): bool {
 		$user = get_current_user_id();
@@ -405,6 +426,10 @@ final class StoreEngine extends Integration {
 			if ( self::is_member( $user, $plan_id ) ) {
 				return true;
 			}
+		}
+		// phpcs:ignore WordPress.WP.Capabilities.Unknown -- StoreEngine's capability.
+		if ( current_user_can( 'manage_storeengine_shop_manager' ) && in_array( $attachment_id, $this->supplier_file_ids(), true ) ) {
+			return true;
 		}
 		return false;
 	}
@@ -425,6 +450,9 @@ final class StoreEngine extends Integration {
 			foreach ( $this->all_plans() as $files ) {
 				$ids = array_merge( $ids, $files );
 			}
+		}
+		if ( $this->kind_on( 'supplier_documents' ) ) {
+			$ids = array_merge( $ids, $this->supplier_file_ids() );
 		}
 		if ( $this->kind_on( 'return_photos' ) ) {
 			foreach ( [ 'request_attachment_ids', 'proof_attachment_ids' ] as $column ) {
@@ -517,6 +545,23 @@ final class StoreEngine extends Integration {
 			$ids = array_merge( $ids, array_map( 'intval', (array) json_decode( $json, true ) ) );
 		}
 		return array_values( array_unique( array_filter( $ids ) ) );
+	}
+
+	/**
+	 * Attachments of supplier documents and of shipment line certificates.
+	 * Empty without StoreEngine Pro's suppliers add-on, whose tables they sit in.
+	 *
+	 * @return int[]
+	 */
+	private function supplier_file_ids(): array {
+		if ( null === $this->supplier_files ) {
+			$ids = array_merge(
+				$this->column( 'storeengine_supplier_documents', 'attachment_id' ),
+				$this->column( 'storeengine_po_shipment_lines', 'cert_attachment_id' )
+			);
+			$this->supplier_files = array_values( array_unique( array_filter( array_map( 'intval', $ids ) ) ) );
+		}
+		return $this->supplier_files;
 	}
 
 	/**

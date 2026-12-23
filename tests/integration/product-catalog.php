@@ -17,7 +17,9 @@ add_filter( 'plugins_api', function ( $result, $action, $args ) {
 forget();
 
 $products = array_column( ProductCatalog::status(), 'product' );
-check( 'catalog: every built-in product is listed', 8 === count( $products ) && ! array_diff( [ 'Academy LMS', 'StoreEngine', 'ZenCommunity', 'aBlocks', 'Zaplane', 'TruePlayer', 'QuizPress', 'GemBoards' ], $products ), implode( ', ', $products ) );
+// Our own products first, then the third-party plugins GemOffload works with.
+$expected = [ 'Academy LMS', 'StoreEngine', 'ZenCommunity', 'aBlocks', 'Zaplane', 'TruePlayer', 'QuizPress', 'GemBoards', 'Tutor LMS', 'WooCommerce', 'BuddyPress', 'Fluent Community' ];
+check( 'catalog: every built-in product is listed', count( $expected ) === count( $products ) && ! array_diff( $expected, $products ) && ! array_diff( $products, $expected ), implode( ', ', $products ) );
 $r = row( 'StoreEngine' );
 check( 'missing: offered for install', 'missing' === $r['state'] && $r['can_install'] && 'storeengine' === $r['slug'] && ! $r['can_activate'] );
 $r = row( 'Academy LMS' );

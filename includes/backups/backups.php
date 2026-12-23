@@ -15,6 +15,7 @@ final class Backups {
 	const CHECK_HOOK = 'gemoffload/backup_check';
 
 	public static function init(): void {
+		Exposure::init();
 		add_action( self::CHECK_HOOK, [ self::class, 'tick' ] );
 		add_action( 'action_scheduler_init', [ self::class, 'schedule_check' ] );
 		add_filter( 'upgrader_pre_install', [ self::class, 'before_update' ], 5, 2 );

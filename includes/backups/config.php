@@ -35,7 +35,7 @@ final class Config {
 		return [
 			'components'        => [ 'database', 'plugins', 'themes', 'uploads', 'others' ],
 			'include_offloaded' => true,
-			'exclude'           => [ 'cache', '*.log', 'node_modules', '.git' ],
+			'exclude'           => [ '*.log', 'node_modules', '.git' ],
 			'exclude_tables'    => [],
 			'schedule'          => [
 				'database' => [
@@ -82,6 +82,10 @@ final class Config {
 		foreach ( [ 'database', 'files' ] as $key ) {
 			$config['schedule'][ $key ] = array_merge( $defaults['schedule'][ $key ], (array) ( $saved['schedule'][ $key ] ?? [] ) );
 		}
+		// "cache" used to be a default. As a bare name it matches a folder of that
+		// name at any depth, including plugin and theme code (includes/cache), which
+		// was then left out of the backup and removed by a restore.
+		$config['exclude'] = array_values( array_diff( (array) $config['exclude'], [ 'cache' ] ) );
 		return $config;
 	}
 

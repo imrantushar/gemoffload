@@ -20,19 +20,7 @@ final class Gate {
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
 			return;
 		}
-		$state = Restore::state();
-		if ( ! $state || 'running' !== $state['status'] || empty( $state['closed'] ) || time() - (int) $state['touched'] > self::IDLE_LIMIT ) {
-			return;
-		}
-		$uri = isset( $_SERVER['REQUEST_URI'] ) ? rawurldecode( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) ) : '';
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- routing only; the restore token is checked by the route.
-		$route = isset( $_GET['rest_route'] ) ? sanitize_text_field( wp_unslash( $_GET['rest_route'] ) ) : $uri;
-		if ( preg_match( '#gemoffload/v1/restore/(step|abort)#', $route ) ) {
-			return;
-		}
-		// The browser that started the restore may reload its screen.
-		$cookie = isset( $_COOKIE[ self::COOKIE ] ) ? sanitize_text_field( wp_unslash( $_COOKIE[ self::COOKIE ] ) ) : '';
-		if ( Restore::check_token( $cookie ) ) {
+		if ( ! self::closed() ) {
 			return;
 		}
 		status_header( 503 );
@@ -43,5 +31,26 @@ final class Gate {
 			esc_html__( 'Maintenance', 'gemoffload' ),
 			[ 'response' => 503 ]
 		);
+	}
+
+	/**
+	 * Whether this request must be turned away. Only the restore's own token
+	 * gets in: the address is never a reason, because a visitor can put any
+	 * text in it, such as "?gemoffload/v1/restore/step", and so reach the site
+	 * and write to it halfway through a restore.
+	 */
+	public static function closed(): bool {
+		$state = Restore::state();
+		if ( ! $state || 'running' !== $state['status'] || empty( $state['closed'] ) || time() - (int) $state['touched'] > self::IDLE_LIMIT ) {
+			return false;
+		}
+		// The restore's own step and abort calls send the token in a header.
+		$header = isset( $_SERVER['HTTP_X_GEMOFFLOAD_RESTORE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_GEMOFFLOAD_RESTORE'] ) ) : '';
+		if ( Restore::check_token( $header ) ) {
+			return false;
+		}
+		// The browser that started the restore may reload its screen.
+		$cookie = isset( $_COOKIE[ self::COOKIE ] ) ? sanitize_text_field( wp_unslash( $_COOKIE[ self::COOKIE ] ) ) : '';
+		return ! Restore::check_token( $cookie );
 	}
 }

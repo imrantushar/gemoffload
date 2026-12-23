@@ -70,6 +70,19 @@ const BackupsTab = () => {
 		<div className="flex flex-col gap-6">
 			<RestorePanel { ...props } />
 			{ data.blocker && ! data.restore && <GOSAlert type="warning">{ data.blocker }</GOSAlert> }
+			{ 'exposed' === data.exposure?.state && (
+				<GOSAlert type="warning" title={ __( 'Backup files can be opened from the web', 'gemoffload' ) }>
+					<p>{ __( 'Your web server hands out the files in:', 'gemoffload' ) }</p>
+					<ul>
+						{ data.exposure.folders.map( ( folder ) => (
+							<li key={ folder }><code>{ folder }</code></li>
+						) ) }
+					</ul>
+					<p>
+						{ __( 'The rule that blocks this works on Apache and IIS. nginx ignores it, so only the folder name keeps your backups private. Move the folder outside the website with define( \'GEMOFFLOAD_BACKUP_DIR\', \'/path/outside/the/website\' ); in wp-config.php, or block it in your server settings, and turn on encryption.', 'gemoffload' ) }
+					</p>
+				</GOSAlert>
+			) }
 			{ data.handled_by && (
 				<GOSAlert type="info">
 					{ data.handled_by } { __( 'handles scheduled backups, so schedules here are paused. Manual backups still work.', 'gemoffload' ) }

@@ -365,7 +365,9 @@ final class TruePlayer extends Integration {
 	/**
 	 * Whether a viewer may play a video, by TruePlayer's own rules: login
 	 * required, drip release, and whatever is hooked on
-	 * `trueplayer/gate/access`. Without Pro, TruePlayer gates nothing.
+	 * `trueplayer/gate/access`. Without Pro, TruePlayer cannot say who may watch,
+	 * so only people who can edit the video do: a private file never opens to
+	 * everyone because a licence ended or Pro was switched off.
 	 *
 	 * @param int|null $user_id Null for the current user, 0 for a guest.
 	 */
@@ -376,7 +378,7 @@ final class TruePlayer extends Integration {
 			return true;
 		}
 		if ( ! class_exists( '\TruePlayer\Pro' ) || ! \TruePlayer\Pro::active() ) {
-			return true;
+			return false;
 		}
 
 		$subject = $user_id ? new \TruePlayer\Subject( 'user', $user_id ) : \TruePlayer\Subject::resolve();
