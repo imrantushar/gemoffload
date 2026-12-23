@@ -19,8 +19,10 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class DbDumper {
 
-	const ROWS       = 500;
-	const LINE_BYTES = 524288;
+	const ROWS        = 500;
+	const LINE_BYTES  = 524288;
+	/** Most row data read, and held in memory, at once. */
+	const SLICE_BYTES = 4194304;
 	const FOOTER     = '-- End of backup';
 
 	public static function quote( string $identifier ): string {
@@ -107,6 +109,7 @@ final class DbDumper {
 			'skipped' => $inventory['skipped'],
 			'i'       => 0,
 			'last'    => null,
+			'bpr'     => 0,
 			'counts'  => [],
 			'rows'    => 0,
 			'size'    => 0,
@@ -252,14 +255,19 @@ final class DbDumper {
 		}
 
 		$order = implode( ',', array_map( [ self::class, 'quote' ], $info['key'] ) );
-		$limit = self::ROWS;
-		// Wide rows: fetch fewer at once so memory stays bounded.
-		$average = self::query( $wpdb->prepare( 'SELECT AVG_ROW_LENGTH AS a FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s', $table ) );
-		if ( ! empty( $average[0]['a'] ) ) {
-			$limit = (int) max( 1, min( self::ROWS, floor( 4 * MB_IN_BYTES / max( 1, (int) $average[0]['a'] ) ) ) );
-		}
 
 		do {
+			// How many rows to ask for comes from how big the last ones were. The
+			// table's average row (a statistic MySQL may keep for a day) only starts
+			// it off: a run of large rows in a table of small ones must not be
+			// fetched 500 at a time.
+			$per_row = (float) ( $state['bpr'] ?? 0 );
+			if ( $per_row <= 0 ) {
+				$average = self::query( $wpdb->prepare( 'SELECT AVG_ROW_LENGTH AS a FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s', $table ) );
+				$per_row = max( 1, (int) ( $average[0]['a'] ?? 0 ) );
+			}
+			$limit = (int) max( 1, min( self::ROWS, floor( self::SLICE_BYTES / $per_row ) ) );
+
 			$where = '';
 			if ( null !== $state['last'] ) {
 				// (a > x) OR (a = x AND b > y) …
@@ -275,8 +283,11 @@ final class DbDumper {
 				$where = ' WHERE ' . implode( ' OR ', $parts );
 			}
 
-			$rows = self::raw_key_query( $base, $info, $where . " ORDER BY {$order} LIMIT {$limit}" );
+			// The WHERE values are already escaped; "%" in them must reach MySQL as is.
+			$sql = $wpdb->remove_placeholder_escape( $base . $where . " ORDER BY {$order} LIMIT {$limit}" );
+			list( $rows, $bytes, $capped ) = self::read_rows( $sql, $table );
 			if ( $rows ) {
+				self::guard_memory( $table, $bytes, count( $rows ) );
 				self::write_rows( $gz, $table, $info['columns'], $rows );
 				$last          = end( $rows );
 				$state['last'] = [];
@@ -285,19 +296,69 @@ final class DbDumper {
 				}
 				$state['counts'][ $table ] += count( $rows );
 				$state['rows']             += count( $rows );
+				$state['bpr']               = max( 1, $bytes / count( $rows ) );
 			}
-			if ( count( $rows ) < $limit ) {
+			// Short of what was asked, and not cut off by the size limit: the end.
+			if ( ! $capped && count( $rows ) < $limit ) {
 				++$state['i'];
 				$state['last'] = null;
+				$state['bpr']  = 0;
 				return;
 			}
 		} while ( microtime( true ) < $deadline );
 	}
 
-	private static function raw_key_query( string $base, array $info, string $tail ): array {
+	/**
+	 * Read one slice a row at a time and stop once it holds SLICE_BYTES (always
+	 * at least one row), so memory stays bounded however wide the rows are.
+	 * Rows past the stop are not kept; the next slice starts after the last one
+	 * that was.
+	 *
+	 * @return array{0:array<int,array>,1:int,2:bool} Rows, their size in bytes, and whether the size limit cut the slice short.
+	 */
+	private static function read_rows( string $sql, string $table ): array {
 		global $wpdb;
-		// The WHERE values are already escaped; "%" in them must reach MySQL as is.
-		return self::query( $wpdb->remove_placeholder_escape( $base . $tail ) );
+		$result = mysqli_query( $wpdb->dbh, $sql, MYSQLI_USE_RESULT ); // phpcs:ignore WordPress.DB.RestrictedFunctions -- unbuffered: rows are read one at a time.
+		if ( ! $result ) {
+			throw new BackupException( sprintf( 'Could not read %s: %s', $table, mysqli_error( $wpdb->dbh ) ) ); // phpcs:ignore
+		}
+		$rows   = [];
+		$bytes  = 0;
+		$capped = false;
+		while ( $row = mysqli_fetch_assoc( $result ) ) { // phpcs:ignore
+			$rows[] = $row;
+			foreach ( $row as $value ) {
+				$bytes += strlen( (string) $value );
+			}
+			if ( $bytes >= self::SLICE_BYTES ) {
+				$capped = true;
+				break;
+			}
+		}
+		$error = mysqli_error( $wpdb->dbh ); // phpcs:ignore
+		mysqli_free_result( $result ); // phpcs:ignore
+		if ( $error ) {
+			throw new BackupException( sprintf( 'Could not read %s: %s', $table, $error ) );
+		}
+		return [ $rows, $bytes, $capped ];
+	}
+
+	/**
+	 * Writing a row copies its values a few times over. A row too big for that
+	 * stops the backup with a message, not with a fatal error the admin cannot read.
+	 */
+	private static function guard_memory( string $table, int $bytes, int $count ): void {
+		$limit = (int) wp_convert_hr_to_bytes( (string) ini_get( 'memory_limit' ) );
+		if ( $limit <= 0 || 1 !== $count || memory_get_usage() + 6 * $bytes < $limit ) {
+			return;
+		}
+		throw new BackupException( sprintf(
+			/* translators: 1: table, 2: size of the row, 3: PHP memory limit */
+			__( 'A row of %1$s is %2$s, too large to back up within this server\'s PHP memory limit of %3$s. Raise memory_limit, or run the backup with WP-CLI.', 'gemoffload' ),
+			$table,
+			size_format( $bytes ),
+			size_format( $limit )
+		) );
 	}
 
 	/** A table with no unique key: one statement, so it is read as one snapshot. */
@@ -309,12 +370,18 @@ final class DbDumper {
 		}
 		$batch = [];
 		$count = 0;
+		$bytes = 0;
 		while ( $row = mysqli_fetch_assoc( $result ) ) { // phpcs:ignore
 			$batch[] = $row;
 			++$count;
-			if ( count( $batch ) >= 100 ) {
+			foreach ( $row as $value ) {
+				$bytes += strlen( (string) $value );
+			}
+			if ( count( $batch ) >= 100 || $bytes >= self::SLICE_BYTES ) {
+				self::guard_memory( $table, $bytes, count( $batch ) );
 				self::write_rows( $gz, $table, $columns, $batch );
 				$batch = [];
+				$bytes = 0;
 			}
 		}
 		$error = mysqli_error( $wpdb->dbh ); // phpcs:ignore
