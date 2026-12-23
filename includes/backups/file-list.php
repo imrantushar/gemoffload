@@ -37,7 +37,9 @@ final class FileList {
 
 	/** Folders another component, or this feature, already owns. */
 	private static function skipped_dirs( string $component ): array {
-		$skip = [ Workspace::base(), self::root( 'uploads' ) . '/gemoffload-tmp' ];
+		// Caches other plugins rebuild: the uploads one is left out by name here, not by
+		// a pattern that would match a folder called cache anywhere in plugin code.
+		$skip = [ Workspace::base(), self::root( 'uploads' ) . '/gemoffload-tmp', self::root( 'uploads' ) . '/cache' ];
 		foreach ( (array) Config::get()['destinations'] as $row ) {
 			if ( 'local' === $row['type'] && ! empty( $row['settings']['path'] ) ) {
 				$skip[] = untrailingslashit( wp_normalize_path( $row['settings']['path'] ) );
@@ -76,6 +78,15 @@ final class FileList {
 			return false;
 		}
 		foreach ( (array) Config::get()['exclude'] as $pattern ) {
+			// A leading "/" ties the pattern to the top of the component: "/cache"
+			// is its own cache folder, not every folder called cache. Plugin and
+			// theme code often has one (includes/cache, vendor/psr/cache).
+			if ( '/' === substr( $pattern, 0, 1 ) ) {
+				if ( fnmatch( ltrim( $pattern, '/' ), $relative ) ) {
+					return true;
+				}
+				continue;
+			}
 			if ( fnmatch( $pattern, basename( $relative ) ) || fnmatch( $pattern, $relative ) ) {
 				return true;
 			}

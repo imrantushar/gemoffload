@@ -171,7 +171,7 @@ const Options = ( { data, setData, dispatch } ) => {
 				</div>
 				<Check checked={ form.include_offloaded } onChange={ ( v ) => set( 'include_offloaded', v ) }>{ __( 'Include media that was removed from this server (downloaded from the bucket into the backup)', 'gemoffload' ) }</Check>
 				<div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-					<Field label={ __( 'Files and folders to leave out', 'gemoffload' ) } help={ __( 'One per line. * matches anything.', 'gemoffload' ) }>
+					<Field label={ __( 'Files and folders to leave out', 'gemoffload' ) } help={ __( 'One per line. * matches anything. A name matches in every folder; start with / to match only at the top, such as /cache.', 'gemoffload' ) }>
 						<textarea className="gemoffload-input !h-[110px]" value={ form.exclude } onChange={ ( e ) => set( 'exclude', e.target.value ) } />
 					</Field>
 					<Field label={ __( 'Database tables to leave out', 'gemoffload' ) } help={ __( 'One per line, for example wp_*_log.', 'gemoffload' ) }>
