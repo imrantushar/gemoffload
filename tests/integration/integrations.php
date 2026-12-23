@@ -145,6 +145,25 @@ check( 'move: nothing to do the second time', 'done' === $media->move_state()['s
 ob_start(); $screen->render(); $html = ob_get_clean();
 check( 'screen: shows both products', false !== strpos( $html, 'Media product' ) && false !== strpos( $html, 'Folder product' ) && false !== strpos( $html, 'Move existing files' ) );
 
+// ── The Cloud storage tab in a product's settings ──────────────────────────
+$call = function ( string $method, string $route, array $params ) {
+	$request = new WP_REST_Request( $method, '/gemoffload/v1/integrations/' . $route );
+	foreach ( $params as $name => $value ) { $request->set_param( $name, $value ); }
+	return rest_do_request( $request );
+};
+$response = $call( 'GET', 'files', [ 'product' => 'Media product' ] );
+$listed   = $response->get_data()['integrations'] ?? [];
+check( 'tab: lists the product\'s files and move progress', 200 === $response->get_status() && 1 === count( $listed ) && 'test.media' === $listed[0]['key'] && $listed[0]['counts']['stored'] >= 53 && 'done' === $listed[0]['move']['status'], wp_json_encode( $listed ) );
+check( 'tab: nothing listed for another product', [] === ( $call( 'GET', 'files', [ 'product' => 'Nobody' ] )->get_data()['integrations'] ?? null ) );
+$response = $call( 'POST', 'move', [ 'product' => 'Media product', 'key' => 'test.media' ] );
+check( 'tab: moving needs a recent backup', 409 === $response->get_status() && 'gemoffload_backup_needed' === ( $response->get_data()['code'] ?? '' ) );
+$response = $call( 'POST', 'move', [ 'product' => 'Media product', 'key' => 'test.media', 'acknowledge_backup' => true ] );
+check( 'tab: moving starts once they have a backup of their own', 200 === $response->get_status() );
+check( 'tab: an unknown product is refused', 404 === $call( 'POST', 'move', [ 'product' => 'Media product', 'key' => 'nope' ] )->get_status() );
+wp_set_current_user( 0 );
+check( 'tab: visitors are refused', 401 === $call( 'GET', 'files', [ 'product' => 'Media product' ] )->get_status() );
+wp_set_current_user( 1 );
+
 ob_start(); $screen->keep_in_menu(); $script = ob_get_clean();
 check( 'menu: the link is kept in the sidebar', false !== strpos( $script, 'toplevel_page_test-product' ) && false !== strpos( $script, 'cloud-storage-test-product' ) && false !== strpos( $script, 'MutationObserver' ) );
 wp_set_current_user( 0 );
