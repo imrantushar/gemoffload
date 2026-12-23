@@ -22,8 +22,11 @@ final class GemBoards extends FolderIntegration {
 		return __( 'Task attachments', 'gemoffload' );
 	}
 
+	/**
+	 * No page of its own: the switches live in GemBoards's settings, on the Cloud storage tab.
+	 */
 	public function menu_slug(): string {
-		return 'gemboards-settings';
+		return '';
 	}
 
 	public function request_marker(): string {
