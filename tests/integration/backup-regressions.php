@@ -77,12 +77,15 @@ while ( ! gzeof( $gz ) ) {
 gzclose( $gz );
 check( 'database: the file holds them all', 20500 === $rows, (string) $rows );
 
-// A row too big for the memory limit stops the backup with a message.
+// A row too big for the memory limit stops the backup with a message. The row
+// stays under 4 MB: MySQL 5.7 allows no more than that in one packet by default,
+// and REPEAT() gives NULL, not a long string, once its result passes the limit.
 $wpdb->query( "TRUNCATE TABLE `$table`" );
-$wpdb->query( "INSERT INTO `$table` (v) VALUES (REPEAT('c', 5242880))" );
+$wpdb->query( "INSERT INTO `$table` (v) VALUES (REPEAT('c', 3145728))" );
+check( 'database: the oversized row is really in the table', 3145728 === (int) $wpdb->get_var( "SELECT LENGTH(v) FROM `$table`" ) );
 $state = DbDumper::start(); $state['tables'] = [ $table ]; $state['views'] = [];
 $old = ini_get( 'memory_limit' );
-ini_set( 'memory_limit', ( (int) ( memory_get_usage() / MB_IN_BYTES ) + 20 ) . 'M' );
+ini_set( 'memory_limit', ( (int) ( memory_get_usage() / MB_IN_BYTES ) + 12 ) . 'M' );
 $message = '';
 try { for ( $i = 0; $i < 10 && ! DbDumper::step( $file, $state, microtime( true ) + 30 ); $i++ ) {} } catch ( \GemOffload\Backups\BackupException $e ) { $message = $e->getMessage(); }
 ini_set( 'memory_limit', $old );
