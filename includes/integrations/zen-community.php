@@ -167,8 +167,12 @@ final class ZenCommunity extends Integration {
 		Contexts::set_arg( self::OPEN, 'remove_public', Contexts::kind_enabled( self::OPEN, 'remove_copies' ) );
 	}
 
+	/**
+	 * No page of its own under the ZenCommunity menu: the switches live in
+	 * ZenCommunity's Settings, on the Cloud storage tab.
+	 */
 	public function menu_slug(): string {
-		return 'zencommunity-settings';
+		return '';
 	}
 
 	public function after_save(): void {
