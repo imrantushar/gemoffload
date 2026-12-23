@@ -114,8 +114,12 @@ final class StoreEngine extends Integration {
 		];
 	}
 
+	/**
+	 * No page of its own under the StoreEngine menu: the switches live in
+	 * StoreEngine's Settings, on the Cloud storage tab.
+	 */
 	public function menu_slug(): string {
-		return 'storeengine';
+		return '';
 	}
 
 	public function request_marker(): string {

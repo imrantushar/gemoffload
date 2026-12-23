@@ -6,8 +6,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * A Cloud storage tab in the settings of Academy LMS, StoreEngine and
- * ZenCommunity. Each lists the tab itself, whether or not GemOffload is active,
+ * A Cloud storage tab in the settings of Academy LMS, StoreEngine, ZenCommunity,
+ * GemBoards, aBlocks and Zaplane. Each lists the tab itself, whether or not GemOffload is active,
  * and lets a plugin fill it through a filter; this loads the script that does
  * that on each product's settings screen, for people who manage the site.
  */
@@ -16,9 +16,10 @@ final class ProductSettings {
 	/**
 	 * Settings screens by `page` value: the constant that says the product is
 	 * active, and the allow-list filter it uses (if any) to keep other plugins'
-	 * scripts off its screens.
+	 * scripts off its screens (`allow` lists plugin folders, `handles` script
+	 * handles).
 	 *
-	 * @var array<string, array{constant:string, allow?:string}>
+	 * @var array<string, array{constant:string, allow?:string, handles?:string}>
 	 */
 	const SCREENS = [
 		'academy-settings'    => [
@@ -27,6 +28,12 @@ final class ProductSettings {
 		],
 		'storeengine-settings' => [ 'constant' => 'STOREENGINE_VERSION' ],
 		'zencommunity-general' => [ 'constant' => 'ZENCOMMUNITY_VERSION' ],
+		'gemboards-settings'   => [ 'constant' => 'GEMBOARDS_VERSION' ],
+		'ablocks-settings'     => [
+			'constant' => 'ABLOCKS_VERSION',
+			'handles'  => 'ablocks/backend_allowed_script_handles',
+		],
+		'zaplane-settings'     => [ 'constant' => 'ZAPLANE_VERSION' ],
 	];
 
 	public static function init(): void {
@@ -38,7 +45,20 @@ final class ProductSettings {
 			if ( ! empty( $screen['allow'] ) ) {
 				add_filter( $screen['allow'], [ self::class, 'allow' ] );
 			}
+			if ( ! empty( $screen['handles'] ) ) {
+				add_filter( $screen['handles'], [ self::class, 'allow_handle' ] );
+			}
 		}
+	}
+
+	/**
+	 * @param string[] $handles Script handles a product keeps on its screens.
+	 * @return string[]
+	 */
+	public static function allow_handle( $handles ): array {
+		$handles   = (array) $handles;
+		$handles[] = 'gemoffload-settings';
+		return $handles;
 	}
 
 	/**

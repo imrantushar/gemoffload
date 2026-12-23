@@ -21,8 +21,11 @@ final class ABlocks extends FolderIntegration {
 		return __( 'Form uploads', 'gemoffload' );
 	}
 
+	/**
+	 * No page of its own: the switches live in aBlocks's settings, on the Cloud storage tab.
+	 */
 	public function menu_slug(): string {
-		return 'ablocks';
+		return '';
 	}
 
 	public function request_marker(): string {

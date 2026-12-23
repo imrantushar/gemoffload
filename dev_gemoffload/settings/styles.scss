@@ -237,6 +237,39 @@
 		}
 	}
 
+	&__files {
+		margin-top: 28px;
+
+		.gemoffload-academy__title {
+			margin-bottom: 10px;
+		}
+	}
+
+	&__progress {
+		display: block;
+		width: 320px;
+		max-width: 100%;
+		margin-top: 8px;
+	}
+
+	&__secondary {
+		height: 34px;
+		padding: 0 14px;
+		border: 1px solid var(--academy-border-color, #d0d5dd);
+		border-radius: 4px;
+		background: transparent;
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--academy-text-color-black, #1d2939);
+		cursor: pointer;
+		white-space: nowrap;
+
+		&:disabled {
+			opacity: 0.5;
+			cursor: not-allowed;
+		}
+	}
+
 	@media (max-width: 782px) {
 		&__row {
 			flex-wrap: wrap;

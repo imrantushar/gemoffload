@@ -5,6 +5,7 @@ use GemOffload\Admin\Assets;
 use GemOffload\Admin\Menu;
 use GemOffload\Admin\Notices;
 use GemOffload\Api\BackupController;
+use GemOffload\Api\IntegrationController;
 use GemOffload\Api\RestController;
 use GemOffload\Backups\Backups;
 use GemOffload\Backups\Gate;
@@ -49,6 +50,7 @@ final class Plugin {
 		Integrations::init();
 		Backups::init();
 		BackupController::init();
+		IntegrationController::init();
 		MediaHooks::init();
 		Compat\GemCrm::init();
 		PrivateDelivery::init();

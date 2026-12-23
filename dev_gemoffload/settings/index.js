@@ -10,3 +10,6 @@ import './styles.scss';
 addFilter( 'academy.settings.cloudStorage', 'gemoffload/cloud-storage', () => <CloudStorage product="Academy LMS" name="Academy" /> );
 addFilter( 'storeengine.settings.cloud_storage', 'gemoffload/cloud-storage', () => <CloudStorage product="StoreEngine" name="StoreEngine" /> );
 addFilter( 'zencommunity.settings.cloud_storage', 'gemoffload/cloud-storage', () => <CloudStorage product="ZenCommunity" name="ZenCommunity" /> );
+addFilter( 'gemboards.settings.cloudStorage', 'gemoffload/cloud-storage', () => <CloudStorage product="GemBoards" name="GemBoards" /> );
+addFilter( 'ablocks.settings.cloudStorage', 'gemoffload/cloud-storage', () => <CloudStorage product="aBlocks" name="aBlocks" /> );
+addFilter( 'zaplane.settings.cloudStorage', 'gemoffload/cloud-storage', () => <CloudStorage product="Zaplane" name="Zaplane" /> );

@@ -38,8 +38,11 @@ final class ZaplaneExports extends Integration {
 		return [];
 	}
 
+	/**
+	 * No page of its own: the switches live in Zaplane's settings, on the Cloud storage tab.
+	 */
 	public function menu_slug(): string {
-		return 'zaplane';
+		return '';
 	}
 
 	public function request_marker(): string {
