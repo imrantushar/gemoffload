@@ -31,8 +31,12 @@ const rowsOf = ( contexts, draft ) =>
 		return [ { id: context.key, context, label: context.label, description: context.description, on: enabled } ];
 	} );
 
+const filesPath = ( product, action = '' ) => `${ NS }integrations/${ action || 'files' }?product=${ encodeURIComponent( product ) }`;
+
 export default function CloudStorage( { product, name } ) {
 	const [ data, setData ] = useState( null );
+	const [ files, setFiles ] = useState( null );
+	const [ filesState, setFilesState ] = useState( { busy: '', error: '', ack: false } );
 	const [ draft, setDraft ] = useState( {} );
 	const [ state, setState ] = useState( { loading: true, saving: false, error: '', saved: false, backup: null } );
 
@@ -50,6 +54,37 @@ export default function CloudStorage( { product, name } ) {
 			} )
 			.catch( ( e ) => setState( ( s ) => ( { ...s, loading: false, error: e.message || __( 'Cloud storage settings could not be loaded.', 'gemoffload' ) } ) ) );
 	}, [] );
+
+	const loadFiles = useCallback( () => {
+		window.wp
+			.apiFetch( { path: filesPath( product ) } )
+			.then( setFiles )
+			.catch( ( e ) => setFilesState( ( s ) => ( { ...s, error: e.message || __( 'The file counts could not be loaded.', 'gemoffload' ) } ) ) );
+	}, [ product ] );
+
+	useEffect( loadFiles, [ loadFiles ] );
+
+	// While files are being moved, keep the counts fresh.
+	const moving = !! files?.integrations?.some( ( i ) => 'running' === i.move.status );
+	useEffect( () => {
+		if ( ! moving ) {
+			return undefined;
+		}
+		const timer = window.setInterval( loadFiles, 5000 );
+		return () => window.clearInterval( timer );
+	}, [ moving, loadFiles ] );
+
+	// Run a files action (move or retry) and show what it returns.
+	const filesAction = ( action, body = {} ) => {
+		setFilesState( ( s ) => ( { ...s, busy: action, error: '' } ) );
+		window.wp
+			.apiFetch( { path: filesPath( product, action ), method: 'POST', data: { ...body, ...( filesState.ack ? { acknowledge_backup: true } : {} ) } } )
+			.then( ( payload ) => {
+				setFiles( payload );
+				setFilesState( ( s ) => ( { ...s, busy: '' } ) );
+			} )
+			.catch( ( e ) => setFilesState( ( s ) => ( { ...s, busy: '', error: e.message || __( 'That could not be done.', 'gemoffload' ) } ) ) );
+	};
 
 	const contexts = ( data?.contexts || [] ).filter( ( c ) => c.product === product );
 	const dirty = Object.keys( draft ).length > 0;
@@ -92,6 +127,7 @@ export default function CloudStorage( { product, name } ) {
 			.apiFetch( { path: `${ NS }settings`, method: 'POST', data: { settings: { contexts: draft }, ...( acknowledge ? { acknowledge_backup: true } : {} ) } } )
 			.then( ( payload ) => {
 				apply( payload );
+				loadFiles();
 				setState( ( s ) => ( { ...s, saving: false, saved: true } ) );
 			} )
 			.catch( ( e ) => {
@@ -117,6 +153,8 @@ export default function CloudStorage( { product, name } ) {
 	const connected = !! data?.settings?.enabled;
 	const privateReady = !! data?.private_bucket?.usable && ! data?.private_bucket?.exposed;
 	const onCount = rows.filter( ( r ) => r.on ).length;
+	const integrations = files?.integrations || [];
+	const needsAck = !! files && ! files.backup?.ok;
 
 	return (
 		<div className="gemoffload-academy">
@@ -178,6 +216,73 @@ export default function CloudStorage( { product, name } ) {
 						</div>
 					</div>
 				) ) }
+			</div>
+
+			<div className="gemoffload-academy__files">
+				<h3 className="gemoffload-academy__title">{ __( 'Your files', 'gemoffload' ) }</h3>
+				{ filesState.error && <p className="gemoffload-academy__error" role="alert">{ filesState.error }</p> }
+				{ ! files && ! filesState.error && <p className="gemoffload-academy__muted">{ __( 'Loading…', 'gemoffload' ) }</p> }
+				{ integrations.length > 0 && (
+					<div className="gemoffload-academy__card">
+						{ needsAck && (
+							<div className="gemoffload-academy__row is-main">
+								<div>
+									<strong>{ __( 'I have a recent backup of my own that I can restore.', 'gemoffload' ) }</strong>
+									<span>{ __( 'Moving files needs a recent backup. Turn this on to enable Move existing files.', 'gemoffload' ) }</span>
+								</div>
+								<Switch checked={ filesState.ack } label={ __( 'I have a recent backup of my own that I can restore.', 'gemoffload' ) } onChange={ ( ack ) => setFilesState( ( st ) => ( { ...st, ack } ) ) } />
+							</div>
+						) }
+						{ integrations.map( ( item ) => {
+							const { counts, move } = item;
+							return (
+								<div className="gemoffload-academy__row" key={ item.key }>
+									<div>
+										<strong>
+											{ integrations.length > 1 ? `${ item.label }: ` : '' }
+											{ sprintf(
+												/* translators: 1: files stored, 2: total size, 3: waiting, 4: failed, 5: removed from server */
+												__( '%1$d stored (%2$s), %3$d waiting, %4$d failed, %5$d removed from this server', 'gemoffload' ),
+												counts.stored,
+												counts.size,
+												counts.waiting,
+												counts.failed,
+												counts.removed
+											) }
+										</strong>
+										{ 'running' === move.status && (
+											<>
+												<span>{ sprintf( /* translators: 1: files checked, 2: files in total */ __( 'Working: %1$d of %2$d files checked.', 'gemoffload' ), move.done, move.total ) }</span>
+												<progress className="gemoffload-academy__progress" max={ Math.max( 1, move.total ) } value={ move.done } />
+											</>
+										) }
+										{ 'done' === move.status && (
+											<span>{ sprintf( /* translators: %d: files checked */ __( 'Last run checked %d files. Uploads continue in the background.', 'gemoffload' ), move.done ) }</span>
+										) }
+										{ 'running' !== move.status && 'done' !== move.status && (
+											<span>{ __( 'Copies the files already on this server to the cloud, according to the switches above.', 'gemoffload' ) }</span>
+										) }
+									</div>
+									<div className="gemoffload-academy__aside">
+										{ item.counts.failed > 0 && (
+											<button type="button" className="gemoffload-academy__secondary" disabled={ !! filesState.busy } onClick={ () => filesAction( 'retry' ) }>
+												{ __( 'Retry failed uploads', 'gemoffload' ) }
+											</button>
+										) }
+										<button
+											type="button"
+											className="gemoffload-academy__save"
+											disabled={ ! connected || 'running' === move.status || !! filesState.busy || ( needsAck && ! filesState.ack ) }
+											onClick={ () => filesAction( 'move', { key: item.key } ) }
+										>
+											{ 'move' === filesState.busy ? __( 'Starting…', 'gemoffload' ) : __( 'Move existing files', 'gemoffload' ) }
+										</button>
+									</div>
+								</div>
+							);
+						} ) }
+					</div>
+				) }
 			</div>
 		</div>
 	);
