@@ -9,6 +9,7 @@ use GemOffload\Backups\Crypto;
 use GemOffload\Backups\Destinations\Registry;
 use GemOffload\Backups\Documents;
 use GemOffload\Backups\Download;
+use GemOffload\Backups\Exposure;
 use GemOffload\Backups\Gate;
 use GemOffload\Backups\Job;
 use GemOffload\Backups\OAuth;
@@ -149,6 +150,8 @@ final class BackupController {
 			'types'        => Registry::catalog(),
 			'redirect_uri' => OAuth::redirect_uri(),
 			'encryption'   => Crypto::available(),
+			// Whether a backup folder can be opened from the web (nginx ignores .htaccess).
+			'exposure'     => Exposure::result(),
 			// How many customer documents are kept outside the website folder.
 			'documents'    => count( Documents::names() ),
 			'restore_url'  => home_url( '/?rest_route=/' . self::NS . '/restore/' ),
