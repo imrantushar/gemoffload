@@ -16,6 +16,7 @@ final class Queue {
 
 	const UPLOAD          = 'gemoffload/upload';
 	const REMOVE_LOCAL    = 'gemoffload/remove_local';
+	const REMOVE_ITEM     = 'gemoffload/remove_local_item';
 	const DELETE          = 'gemoffload/delete';
 	const MIGRATE         = 'gemoffload/migrate_batch';
 	const DOWNLOAD_BACK   = 'gemoffload/download_back_batch';
@@ -36,13 +37,14 @@ final class Queue {
 	public static function init(): void {
 		add_action( self::UPLOAD, [ UploadJob::class, 'run' ], 10, 2 );
 		add_action( self::REMOVE_LOCAL, [ RemoveLocalJob::class, 'run' ], 10, 1 );
+		add_action( self::REMOVE_ITEM, [ RemoveLocalJob::class, 'run_item' ], 10, 1 );
 		add_action( self::DELETE, [ DeleteJob::class, 'run' ] );
 		add_action( self::MIGRATE, [ MigrateJob::class, 'run' ] );
 		add_action( self::DOWNLOAD_BACK, [ DownloadBackJob::class, 'run' ] );
 		add_action( self::REQUEUE, [ RequeueJob::class, 'run' ], 10, 2 );
 		add_action( self::CLEANUP, [ CleanupJob::class, 'run' ] );
 		add_action( self::RECONCILE, [ ReconcileJob::class, 'run' ], 10, 1 );
-		add_action( self::BACKUP, [ BackupJob::class, 'run' ] );
+		add_action( self::BACKUP, [ \GemOffload\Backups\Backups::class, 'run_slice' ] );
 
 		add_action( 'action_scheduler_init', [ self::class, 'schedule_recurring' ] );
 		add_action( 'init', [ self::class, 'schedule_recurring_fallback' ], 20 );
@@ -53,11 +55,21 @@ final class Queue {
 	}
 
 	/**
-	 * Queue a job unless the same one is already waiting.
+	 * Queue a job unless the same one is already waiting. A running one does
+	 * not count: jobs queue their next batch, or their own retry, from inside
+	 * their run.
 	 */
 	public static function enqueue( string $hook, array $args = [], int $delay = 0 ): void {
 		if ( self::has_action_scheduler() ) {
-			if ( as_has_scheduled_action( $hook, $args, self::GROUP ) ) {
+			// Not as_has_scheduled_action(): that also matches running actions.
+			$waiting = as_get_scheduled_actions( [
+				'hook'     => $hook,
+				'args'     => $args,
+				'group'    => self::GROUP,
+				'status'   => 'pending',
+				'per_page' => 1,
+			], 'ids' );
+			if ( $waiting ) {
 				return;
 			}
 			if ( $delay > 0 ) {

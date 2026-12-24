@@ -9,8 +9,11 @@ import SubTopBar from '@GOSComponents/SubTopBar';
 /**
  * Standard page frame: sticky top bar with breadcrumb and section pills,
  * then the page heading with its actions, then the content.
+ *
+ * `bare` leaves out the heading and the centred content column: the page
+ * lays itself out edge to edge under the top bar (the settings screen).
  */
-const PageLayout = ( { title, heading, description, actions, children } ) => (
+const PageLayout = ( { title, heading, description, actions, bare = false, children } ) => (
 	<>
 		<TopBar
 			leftContent={ () => (
@@ -28,10 +31,16 @@ const PageLayout = ( { title, heading, description, actions, children } ) => (
 			) }
 			middleContent={ () => <TopBarNav /> }
 		/>
-		<SubTopBar heading={ heading || title } description={ description }>
-			{ actions }
-		</SubTopBar>
-		<div className="gemoffload-page-content">{ children }</div>
+		{ bare ? (
+			children
+		) : (
+			<>
+				<SubTopBar heading={ heading || title } description={ description }>
+					{ actions }
+				</SubTopBar>
+				<div className="gemoffload-page-content">{ children }</div>
+			</>
+		) }
 	</>
 );
 

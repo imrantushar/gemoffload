@@ -2,6 +2,7 @@
 namespace GemOffload\Jobs;
 
 use GemOffload\Http\StorageException;
+use GemOffload\Items\Fingerprint;
 use GemOffload\Items\Item;
 use GemOffload\Items\ItemRepository;
 use GemOffload\Manager;
@@ -44,10 +45,14 @@ final class UploadJob {
 		}
 
 		try {
+			if ( $item->is_private() && ( ! Settings::has_private_bucket() || Settings::bucket_for( 'private' ) !== $item->bucket ) ) {
+				throw new StorageException( 'NoPrivateBucket', __( 'This private file is waiting for a private bucket that is not publicly readable.', 'gemoffload' ) );
+			}
 			if ( ! is_readable( $item->local_path ) ) {
 				throw new StorageException( 'LocalFileMissing', sprintf( /* translators: %s: file path */ __( 'The local file %s is missing.', 'gemoffload' ), $item->local_path ) );
 			}
 
+			$source  = Fingerprint::of( $item->local_path );
 			$size    = (int) filesize( $item->local_path );
 			$headers = self::headers( $item );
 
@@ -63,7 +68,14 @@ final class UploadJob {
 				$info = Manager::driver()->put( $item->bucket, $item->object_key, $item->local_path, $headers );
 				$etag = $info->etag;
 			} else {
-				$etag = self::multipart( $item, $size, $headers );
+				// Rewritten between two runs: parts of two versions must not be joined.
+				$started = $item->meta['source'] ?? null;
+				if ( ! empty( $item->meta['upload_id'] ) && is_array( $started ) && ( $started['md5'] ?? '' ) !== $source['md5'] ) {
+					Manager::driver()->multipart_abort( $item->bucket, $item->object_key, $item->meta['upload_id'] );
+					unset( $item->meta['upload_id'], $item->meta['parts'], $item->meta['part_size'], $item->meta['multipart_started'] );
+				}
+				$item->meta['source'] = $source;
+				$etag                 = self::multipart( $item, $size, $headers );
 				if ( null === $etag ) {
 					return; // Continues in a fresh run.
 				}
@@ -73,6 +85,7 @@ final class UploadJob {
 
 			$meta = $item->meta;
 			unset( $meta['upload_id'], $meta['parts'], $meta['part_size'], $meta['multipart_started'] );
+			$meta['source'] = $source;
 
 			ItemRepository::update( $item->id, [
 				'status'     => Item::SYNCED,
@@ -96,6 +109,8 @@ final class UploadJob {
 
 			if ( 'attachment' === $item->source_type && ( $item->is_private() || 'keep' !== Settings::value( 'media.local_files', 'keep' ) ) ) {
 				Queue::enqueue( Queue::REMOVE_LOCAL, [ $item->source_id ], 30 );
+			} elseif ( RemoveLocalJob::removes_local( $item ) ) {
+				Queue::enqueue( Queue::REMOVE_ITEM, [ $item->id ], 30 );
 			}
 		} catch ( StorageException $e ) {
 			self::fail( $item, $e );

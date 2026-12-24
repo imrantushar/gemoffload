@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { __ } from '@wordpress/i18n';
 import { X } from 'lucide-react';
 
-const ConfirmModal = ( { open, title, children, confirmLabel, onConfirm, onClose, danger = false } ) => {
+const ConfirmModal = ( { open, title, children, confirmLabel, onConfirm, onClose, danger = false, disabled = false } ) => {
 	useEffect( () => {
 		if ( ! open ) {
 			return undefined;
@@ -44,6 +44,7 @@ const ConfirmModal = ( { open, title, children, confirmLabel, onConfirm, onClose
 					</button>
 					<button
 						type="button"
+						disabled={ disabled }
 						className={ `gemoffload-btn ${ danger ? 'gemoffload-btn--danger' : 'gemoffload-btn--primary' }` }
 						onClick={ () => {
 							onConfirm();

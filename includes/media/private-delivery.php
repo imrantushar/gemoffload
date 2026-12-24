@@ -1,6 +1,7 @@
 <?php
 namespace GemOffload\Media;
 
+use GemOffload\Contexts;
 use GemOffload\Integrations\Integrations;
 use GemOffload\Items\Item;
 use GemOffload\Items\ItemRepository;
@@ -65,8 +66,9 @@ final class PrivateDelivery {
 	 *  2. a product that uses it decides (Academy: enrolled in the lesson…);
 	 *  3. a product made it private but no longer uses it: nobody else;
 	 *  4. ticked "Private" by hand: logged-in users who may read it.
-	 * Files of other contexts: nobody, unless a plugin allows it here (most
-	 * plugins check access themselves and call Manager::temporary_url()).
+	 * Files of other contexts: whatever the context's can_access callback
+	 * says, and nobody without one (most plugins check access themselves and
+	 * call Manager::temporary_url()). The filter below has the last word.
 	 */
 	public static function can_access( Item $item ): bool {
 		$allowed = false;
@@ -82,6 +84,15 @@ final class PrivateDelivery {
 					$allowed = false;
 				} else {
 					$allowed = is_user_logged_in() && current_user_can( 'read_post', $id );
+				}
+			}
+		} else {
+			$context = Contexts::get( $item->source_type );
+			if ( $context && is_callable( $context['can_access'] ?? null ) ) {
+				try {
+					$allowed = true === call_user_func( $context['can_access'], $item, get_current_user_id() );
+				} catch ( \Throwable $e ) {
+					$allowed = false; // A broken check never opens a file.
 				}
 			}
 		}

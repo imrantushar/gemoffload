@@ -1,20 +1,23 @@
 <?php
 namespace GemOffload\Api;
 
-use GemOffload\Backups\Backups;
+use GemOffload\Backups\Readiness;
 use GemOffload\Contexts;
 use GemOffload\Http\StorageException;
 use GemOffload\Items\Item;
 use GemOffload\Integrations\Integrations;
+use GemOffload\Integrations\ProductCatalog;
 use GemOffload\Items\ItemRepository;
 use GemOffload\Jobs\DownloadBackJob;
 use GemOffload\Media\MediaHooks;
+use GemOffload\Media\OldAddress;
 use GemOffload\Jobs\MigrateJob;
 use GemOffload\Jobs\Queue;
 use GemOffload\Manager;
 use GemOffload\Providers\Presets;
 use GemOffload\Providers\S3CompatibleDriver;
 use GemOffload\Ref;
+use GemOffload\Security\BucketCheck;
 use GemOffload\Security\Credentials;
 use GemOffload\Settings;
 use GemOffload\Utils\Conflicts;
@@ -50,7 +53,7 @@ final class RestController {
 			[
 				'methods'             => 'POST',
 				'callback'            => [ self::class, 'save_settings' ],
-				'permission_callback' => $admin,
+				'permission_callback' => [ self::class, 'can_connect' ],
 			],
 		] );
 
@@ -69,17 +72,14 @@ final class RestController {
 			'/queue/resume'        => [ 'POST', 'queue_resume' ],
 			'/queue/pause'         => [ 'POST', 'queue_pause' ],
 			'/menu'                => [ 'GET', 'menu' ],
-			'/backups'             => [ 'GET', 'backups' ],
-			'/backups/run'         => [ 'POST', 'backups_run' ],
-			'/backups/download'    => [ 'POST', 'backups_download' ],
-			'/backups/delete'      => [ 'POST', 'backups_delete' ],
+			'/products'            => [ 'GET', 'products' ],
 		];
 
 		foreach ( $routes as $route => $def ) {
 			register_rest_route( self::NS, $route, [
 				'methods'             => $def[0],
 				'callback'            => [ self::class, $def[1] ],
-				'permission_callback' => $admin,
+				'permission_callback' => 0 === strpos( $route, '/connection/' ) ? [ self::class, 'can_connect' ] : $admin,
 			] );
 		}
 	}
@@ -88,14 +88,37 @@ final class RestController {
 		return current_user_can( 'manage_options' );
 	}
 
+	/**
+	 * Changing where files go needs a super admin on a network: the main
+	 * site's bucket also receives backups of every site.
+	 */
+	public static function can_connect(): bool {
+		return self::can_manage() && ( ! is_multisite() || ! is_main_site() || current_user_can( 'manage_network_options' ) );
+	}
+
 	// ── Settings ────────────────────────────────────────────────────────────
 
 	public static function get_settings(): WP_REST_Response {
 		return new WP_REST_Response( self::settings_payload() );
 	}
 
-	public static function save_settings( WP_REST_Request $request ): WP_REST_Response {
+	public static function save_settings( WP_REST_Request $request ) {
 		$body = (array) $request->get_json_params();
+
+		// Where the details are kept is checked before anything is written, and
+		// a stored copy is cleared once they are kept in wp-config.php.
+		$invalid = self::check_key_source( $body );
+		if ( is_wp_error( $invalid ) ) {
+			return $invalid;
+		}
+
+		// Connecting, or letting the server copy go, is when a backup matters.
+		if ( self::moves_data( $body ) ) {
+			$unsafe = Readiness::guard( ! empty( $body['acknowledge_backup'] ) );
+			if ( $unsafe ) {
+				return $unsafe;
+			}
+		}
 
 		if ( isset( $body['credentials'] ) && is_array( $body['credentials'] ) ) {
 			$provider = (string) ( $body['settings']['provider'] ?? Settings::get()['provider'] );
@@ -124,13 +147,151 @@ final class RestController {
 		return new WP_REST_Response( self::settings_payload() );
 	}
 
+	/**
+	 * Whether a settings save starts moving data: it switches cloud storage on,
+	 * makes uploads give up their server copy, or switches a plugin's file type
+	 * on. Each is a change from what is saved now, so saving other settings
+	 * later is never held up.
+	 */
+	private static function moves_data( array $body ): bool {
+		$new = isset( $body['settings'] ) && is_array( $body['settings'] ) ? $body['settings'] : [];
+		$now = Settings::get();
+
+		if ( ! empty( $new['enabled'] ) && empty( $now['enabled'] ) ) {
+			return true;
+		}
+		$was = (string) ( $now['media']['local_files'] ?? 'keep' );
+		$is  = (string) ( $new['media']['local_files'] ?? $was );
+		if ( 'keep' === $was && in_array( $is, [ 'remove_sizes', 'remove_all' ], true ) ) {
+			return true;
+		}
+
+		// A plugin's file type switched on starts moving that plugin's files.
+		foreach ( (array) ( $new['contexts'] ?? [] ) as $key => $post ) {
+			$context = Contexts::get( (string) $key );
+			if ( ! $context || ! is_array( $post ) ) {
+				continue;
+			}
+			$on_now = ! empty( $context['enabled'] );
+			if ( ! empty( $post['enabled'] ) && ! $on_now ) {
+				return true;
+			}
+			foreach ( (array) ( $post['kinds'] ?? [] ) as $kind => $want ) {
+				if ( $want && ( ! $on_now || empty( $context['kinds'][ $kind ]['enabled'] ) ) && isset( $context['kinds'][ $kind ] ) ) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Check the choice of where the account ID and access keys are kept, the
+	 * way the choice is meant: in wp-config.php the constants have to be there,
+	 * and the stored copy is emptied so the secret isn't kept twice; in the
+	 * database the fields have to be filled in once cloud storage is on.
+	 *
+	 * Changes $body to empty the stored keys. A request that doesn't carry the
+	 * choice (an older caller) is left alone.
+	 *
+	 * @return WP_Error|null
+	 */
+	private static function check_key_source( array &$body ) {
+		$settings = isset( $body['settings'] ) && is_array( $body['settings'] ) ? $body['settings'] : [];
+		$mode     = (string) ( $settings['keys_in'] ?? '' );
+		if ( ! in_array( $mode, Settings::KEYS_IN, true ) ) {
+			return null;
+		}
+
+		$provider = (string) ( $settings['provider'] ?? Settings::get()['provider'] );
+		if ( Settings::constant_present( 'provider' ) && in_array( GEMOFFLOAD_PROVIDER, Settings::PROVIDERS, true ) ) {
+			$provider = 'wp_config' === $mode ? (string) GEMOFFLOAD_PROVIDER : $provider;
+		}
+		$provider = in_array( $provider, Settings::PROVIDERS, true ) ? $provider : 'r2';
+		$required = Settings::required_constants( $provider );
+
+		if ( 'wp_config' === $mode ) {
+			$missing = [];
+			foreach ( $required as $field ) {
+				if ( ! Settings::constant_present( $field ) ) {
+					$missing[] = Settings::CONFIG_CONSTANTS[ $field ];
+				}
+			}
+			if ( $missing ) {
+				return new WP_Error(
+					'gemoffload_config_missing',
+					sprintf(
+						/* translators: %s: constant names */
+						__( 'wp-config.php is chosen, but these constants are not defined there yet: %s. Add them, or choose Database.', 'gemoffload' ),
+						implode( ', ', $missing )
+					),
+					[ 'status' => 400, 'missing' => $missing ]
+				);
+			}
+
+			// Kept in wp-config.php: nothing of it stays in the database.
+			$body['credentials']['access_key_id']     = '';
+			$body['credentials']['secret_access_key'] = '';
+			unset( $body['credentials']['profiles'][ $provider ] );
+			$body['settings']['endpoint']['account_id'] = '';
+			unset( $body['settings']['profiles'][ $provider ]['endpoint']['account_id'] );
+			return null;
+		}
+
+		// In the database: nothing to check until cloud storage is on, so other
+		// settings can still be saved before the connection is filled in.
+		if ( empty( $settings['enabled'] ) ) {
+			return null;
+		}
+
+		$missing = [];
+		if ( in_array( 'account_id', $required, true ) && '' === preg_replace( '/[^a-f0-9]/i', '', (string) ( $settings['endpoint']['account_id'] ?? '' ) ) ) {
+			$missing[] = __( 'Account ID', 'gemoffload' );
+		}
+		$credentials = isset( $body['credentials'] ) && is_array( $body['credentials'] ) ? $body['credentials'] : [];
+		if ( '' === preg_replace( '/[^A-Za-z0-9]/', '', (string) ( $credentials['access_key_id'] ?? '' ) ) ) {
+			$missing[] = __( 'Access key ID', 'gemoffload' );
+		}
+		$posted = sanitize_text_field( (string) ( $credentials['secret_access_key'] ?? '' ) );
+		// The masked value means "keep the stored one".
+		$has_secret = '' !== $posted && ( ! Credentials::is_mask( $posted ) || '' !== Credentials::secret_for( $provider ) );
+		if ( ! $has_secret ) {
+			$missing[] = __( 'Secret access key', 'gemoffload' );
+		}
+		if ( $missing ) {
+			return new WP_Error(
+				'gemoffload_keys_missing',
+				sprintf(
+					/* translators: %s: field names */
+					__( 'The details are kept in the database, so these are needed: %s.', 'gemoffload' ),
+					implode( ', ', $missing )
+				),
+				[ 'status' => 400, 'missing' => $missing ]
+			);
+		}
+
+		return null;
+	}
+
+	/** The built-in products and what each still needs: nothing, activating or installing. */
+	public static function products(): array {
+		return ProductCatalog::status();
+	}
+
 	private static function settings_payload(): array {
 		return [
 			'settings'    => Settings::get(),
 			'credentials' => Credentials::for_display(),
 			'providers'   => Presets::catalog(),
 			'contexts'    => Contexts::all(),
+			'old_address_failing' => OldAddress::failing(),
+			'private_bucket' => [
+				'usable'  => Settings::has_private_bucket(),
+				'exposed' => BucketCheck::exposed(),
+			],
 			'conflicts'   => Conflicts::active(),
+			'backup'      => Readiness::status(),
+			'auto_path_prefix' => Settings::automatic_path_prefix(),
 			'site_origin' => self::origin( home_url() ),
 			'constants'   => [
 				'encryption_key' => defined( 'GEMOFFLOAD_KEY' ),
@@ -164,10 +325,29 @@ final class RestController {
 			if ( '' === $bucket || in_array( $bucket, $tested, true ) ) {
 				continue;
 			}
-			$tested[]  = $bucket;
+			$tested[] = $bucket;
+			$report   = $driver->test( $bucket );
+
+			if ( 'private' === $role && $report['ok'] ) {
+				$private           = BucketCheck::EXPOSED !== BucketCheck::run( $driver, $settings, $bucket );
+				$report['steps'][] = [
+					'name' => 'private',
+					'ok'   => $private,
+					'ms'   => 0,
+				];
+				if ( ! $private ) {
+					$report['ok']    = false;
+					$report['error'] = [
+						'code'    => 'PublicBucket',
+						'message' => __( 'Anyone can read this bucket without signing in.', 'gemoffload' ),
+						'hint'    => __( 'Turn on "Block public access" (or remove the public domain), then test again. No private files are uploaded until then.', 'gemoffload' ),
+					];
+				}
+			}
+
 			$results[] = [
 				'role'   => $role,
-				'report' => $driver->test( $bucket ),
+				'report' => $report,
 			];
 		}
 
@@ -243,10 +423,37 @@ final class RestController {
 				'message' => __( 'R2 serves public files only through a custom domain or the r2.dev subdomain. Add a Public URL, or public files keep being served from this server.', 'gemoffload' ),
 			];
 		}
-		if ( $settings['buckets']['public']['name'] && ! $settings['buckets']['private']['name'] ) {
+		if ( BucketCheck::exposed() ) {
+			$warnings[] = [
+				'type'    => 'error',
+				'message' => __( 'The private bucket is publicly readable: anyone could download the files in it. Block public access, then test the connection. No private files are uploaded until then.', 'gemoffload' ),
+			];
+		} elseif ( $settings['enabled'] && ! Settings::has_private_bucket() ) {
 			$warnings[] = [
 				'type'    => 'info',
-				'message' => __( 'Private files share the public bucket. They still need a signed URL, but use a separate private bucket so a public bucket policy can never expose them.', 'gemoffload' ),
+				'message' => __( 'Files can\'t be marked private until you add a private bucket that is separate from the public one.', 'gemoffload' ),
+			];
+		}
+		$shared = ItemRepository::count_private_in( (string) $settings['buckets']['public']['name'] );
+		if ( $shared ) {
+			$warnings[] = [
+				'type'    => 'warning',
+				'message' => sprintf(
+					/* translators: %d: number of objects */
+					__( '%d private objects are still in the public bucket. Add a private bucket, then run "Offload existing media" to move them.', 'gemoffload' ),
+					$shared
+				),
+			];
+		}
+		$failing = OldAddress::failing();
+		if ( $failing ) {
+			$warnings[] = [
+				'type'    => 'warning',
+				'message' => sprintf(
+					/* translators: %s: file extensions */
+					__( 'This server doesn\'t pass missing %s files to WordPress, so protected plugin files of these types stay on the server and open at their old address. Send missing files in uploads to index.php, as WordPress\'s standard rules do.', 'gemoffload' ),
+					implode( ', ', $failing )
+				),
 			];
 		}
 		$waiting = Integrations::waiting();
@@ -255,7 +462,7 @@ final class RestController {
 				'type'    => 'warning',
 				'message' => sprintf(
 					/* translators: %s: product names */
-					__( 'Add a private bucket to protect %s files. Until then they stay where they are: course videos, lesson attachments and paid downloads are not moved into the public bucket.', 'gemoffload' ),
+					__( 'Add a private bucket to protect %s files. Until then they stay where they are and are not moved into the public bucket.', 'gemoffload' ),
 					Integrations::labels( $waiting )
 				),
 			];
@@ -266,7 +473,7 @@ final class RestController {
 				'type'    => 'info',
 				'message' => sprintf(
 					/* translators: %s: product names */
-					__( 'Protecting files for %s: course and download files go to the private bucket and open only after the product\'s own access check.', 'gemoffload' ),
+					__( 'Protecting files for %s: they go to the private bucket and open only after an access check.', 'gemoffload' ),
 					Integrations::labels( $active )
 				),
 			];
@@ -292,6 +499,7 @@ final class RestController {
 			'attachments'   => MigrateJob::count_attachments(),
 			'conflicts'     => Conflicts::active(),
 			'needs_reentry' => Credentials::needs_reentry(),
+			'backup'        => Readiness::status(),
 			'warnings'      => $warnings,
 			'bytes_label'   => Helper::format_bytes( $stats['bytes'] ),
 		] );
@@ -310,8 +518,6 @@ final class RestController {
 		$source = sanitize_text_field( (string) $request->get_param( 'source' ) );
 		if ( 'media' === $source ) {
 			$args['source_type'] = 'attachment';
-		} elseif ( Backups::CONTEXT === $source ) {
-			$args['source_type'] = Backups::CONTEXT;
 		} elseif ( '' !== $source ) {
 			$integration        = Integrations::get( $source );
 			$args['contexts']   = $integration ? $integration->contexts() : [ $source ];
@@ -352,9 +558,9 @@ final class RestController {
 		foreach ( Integrations::detected() as $key => $integration ) {
 			$sources[] = [ 'value' => $key, 'label' => $integration->label() ];
 		}
-		$sources[] = [ 'value' => Backups::CONTEXT, 'label' => __( 'Database backups', 'gemoffload' ) ];
 
 		return new WP_REST_Response( [
+			'export_url' => html_entity_decode( \GemOffload\Admin\MediaActions::export_url() ),
 			'items'   => $rows,
 			'total'   => $result['total'],
 			'sources' => $sources,
@@ -423,7 +629,10 @@ final class RestController {
 		}
 
 		if ( null !== $request->get_param( 'private' ) ) {
-			MediaHooks::set_private( $id, (bool) $request->get_param( 'private' ) );
+			$want = (bool) $request->get_param( 'private' );
+			if ( ! MediaHooks::set_private( $id, $want ) && $want && ! MediaHooks::is_private( $id ) && ! Settings::has_private_bucket() ) {
+				return new WP_Error( 'gemoffload_no_private_bucket', MediaHooks::no_private_bucket_message(), [ 'status' => 409 ] );
+			}
 		}
 
 		Integrations::forget( $id );
@@ -495,6 +704,7 @@ final class RestController {
 				'available' => Manager::available(),
 				'label'     => MediaHooks::status_label( $id ),
 				'private'   => MediaHooks::is_private( $id ),
+				'can_private' => Settings::has_private_bucket(),
 				'locked'    => (bool) $uses,
 				'uses'      => $uses,
 				'orphaned'  => ! $uses && (bool) MediaHooks::private_by( $id ),
@@ -508,6 +718,11 @@ final class RestController {
 	public static function migration_start( WP_REST_Request $request ) {
 		if ( ! Manager::available() ) {
 			return self::unavailable();
+		}
+		// Moving every existing file is the biggest change this plugin makes.
+		$unsafe = Readiness::guard( (bool) $request->get_param( 'acknowledge_backup' ) );
+		if ( $unsafe ) {
+			return $unsafe;
 		}
 		return new WP_REST_Response( MigrateJob::start( (bool) $request->get_param( 'restart' ) ) );
 	}
@@ -537,80 +752,6 @@ final class RestController {
 		return new WP_REST_Response( Queue::state() );
 	}
 
-	// ── Database backups ────────────────────────────────────────────────────
-
-	public static function backups(): WP_REST_Response {
-		$run  = Backups::running();
-		$list = [];
-		foreach ( Backups::all( 50 ) as $item ) {
-			$list[] = [
-				'id'         => $item->source_id,
-				'created_at' => gmdate( 'c', $item->source_id ),
-				'size'       => (int) $item->size_bytes,
-				'status'     => $item->status,
-				'filename'   => $item->filename(),
-				'error'      => (string) $item->last_error,
-			];
-		}
-
-		$progress = null;
-		if ( $run ) {
-			$tables   = (array) $run['tables'];
-			$progress = [
-				'id'          => (int) $run['id'],
-				'status'      => $run['status'],
-				'table'       => $tables[ $run['table_index'] ] ?? '',
-				'table_index' => min( (int) $run['table_index'] + 1, count( $tables ) ),
-				'tables'      => count( $tables ),
-				'rows'        => (int) $run['rows'],
-				'started_at'  => gmdate( 'c', (int) $run['started_at'] ),
-			];
-		}
-
-		$last = get_option( Backups::LAST_OPTION, null );
-		if ( is_array( $last ) ) {
-			$last['finished_at'] = gmdate( 'c', (int) $last['finished_at'] );
-		}
-
-		return new WP_REST_Response( [
-			'blocker'  => Backups::blocker(),
-			'handled_by' => Backups::handled_by(),
-			'running'  => $progress,
-			'last'     => $last,
-			'backups'  => $list,
-			'next_due' => Backups::enabled() && ! $run ? gmdate( 'c', isset( $last['started_at'] ) ? max( time(), (int) $last['started_at'] + ( Backups::FREQUENCIES[ Settings::value( 'backups.frequency', 'daily' ) ] ?? DAY_IN_SECONDS ) - HOUR_IN_SECONDS ) : time() ) : null,
-		] );
-	}
-
-	public static function backups_run() {
-		$run = Backups::start( 'manual' );
-		if ( is_wp_error( $run ) ) {
-			return new WP_Error( $run->get_error_code(), $run->get_error_message(), [ 'status' => 409 ] );
-		}
-		return self::backups();
-	}
-
-	public static function backups_download( WP_REST_Request $request ) {
-		$item = Backups::find( absint( $request->get_param( 'id' ) ) );
-		if ( ! $item || ! $item->is_synced() ) {
-			return new WP_Error( 'gemoffload_not_found', __( 'This backup is not stored.', 'gemoffload' ), [ 'status' => 404 ] );
-		}
-		$url = Manager::signed_url_for( $item, [ 'ttl' => 5 * MINUTE_IN_SECONDS ] );
-		if ( is_wp_error( $url ) ) {
-			return new WP_Error( $url->get_error_code(), $url->get_error_message(), [ 'status' => 502 ] );
-		}
-		return new WP_REST_Response( [ 'url' => $url ] );
-	}
-
-	public static function backups_delete( WP_REST_Request $request ): WP_REST_Response {
-		$id = absint( $request->get_param( 'id' ) );
-		if ( $id && Backups::find( $id ) ) {
-			Manager::delete( Ref::of( Backups::CONTEXT, $id ) );
-			ItemRepository::forget( Backups::CONTEXT, $id );
-		}
-		return self::backups();
-	}
-
 	public static function menu(): WP_REST_Response {
 		return new WP_REST_Response( Helper::get_admin_menu_list() );
 	}
@@ -633,16 +774,27 @@ final class RestController {
 			}
 		}
 
-		$access = Credentials::access_key_id();
-		// A masked secret means the stored one of the provider on screen.
-		$secret = defined( 'GEMOFFLOAD_SECRET_ACCESS_KEY' ) ? (string) Credentials::secret() : Credentials::secret_for( (string) $settings['provider'] );
+		// The choice on screen decides where the details come from, saved or not.
+		$config = isset( $body['settings']['keys_in'] ) ? 'wp_config' === $body['settings']['keys_in'] : Settings::from_config();
+		if ( $config ) {
+			if ( Settings::constant_present( 'provider' ) && in_array( GEMOFFLOAD_PROVIDER, Settings::PROVIDERS, true ) ) {
+				$settings['provider'] = GEMOFFLOAD_PROVIDER;
+			}
+			if ( Settings::constant_present( 'account_id' ) ) {
+				$settings['endpoint']['account_id'] = preg_replace( '/[^a-f0-9]/i', '', (string) GEMOFFLOAD_ACCOUNT_ID );
+			}
+		}
 
-		if ( isset( $body['credentials'] ) && is_array( $body['credentials'] ) ) {
-			if ( ! defined( 'GEMOFFLOAD_ACCESS_KEY_ID' ) && isset( $body['credentials']['access_key_id'] ) ) {
+		$access = Credentials::access_key_id( $config );
+		// A masked secret means the stored one of the provider on screen.
+		$secret = Credentials::from_config( 'secret_access_key', $config ) ? (string) Credentials::secret( $config ) : Credentials::secret_for( (string) $settings['provider'] );
+
+		if ( ! $config && isset( $body['credentials'] ) && is_array( $body['credentials'] ) ) {
+			if ( isset( $body['credentials']['access_key_id'] ) ) {
 				$access = preg_replace( '/[^A-Za-z0-9]/', '', (string) $body['credentials']['access_key_id'] );
 			}
 			$posted = sanitize_text_field( (string) ( $body['credentials']['secret_access_key'] ?? '' ) );
-			if ( ! defined( 'GEMOFFLOAD_SECRET_ACCESS_KEY' ) && '' !== $posted && ! Credentials::is_mask( $posted ) ) {
+			if ( '' !== $posted && ! Credentials::is_mask( $posted ) ) {
 				$secret = $posted;
 			}
 		}

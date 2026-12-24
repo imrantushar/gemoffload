@@ -4,6 +4,7 @@ import { __, sprintf } from '@wordpress/i18n';
 import { AlertTriangle, ExternalLink, FileText, Globe, Lock, RotateCcw, Search, Pencil } from 'lucide-react';
 import PageLayout from '@GOSComponents/PageLayout';
 import StatusPill from '@GOSComponents/StatusPill';
+import BackupNotice from '@GOSComponents/BackupNotice';
 import Pagination from '@GOSComponents/Pagination';
 import ConfirmModal from '@GOSComponents/ConfirmModal';
 import Tooltip from '@GOSComponents/Tooltip';
@@ -55,7 +56,7 @@ const AccessPill = ( { row } ) => {
 export default function Files() {
 	const dispatch = useDispatch();
 	const query = useQuery();
-	const { data, total, sources, loading } = useSelector( ( state ) => state.items );
+	const { data, total, sources, exportUrl, loading } = useSelector( ( state ) => state.items );
 
 	const [ status, setStatus ] = useState( query.get( 'status' ) || '' );
 	const [ visibility, setVisibility ] = useState( '' );
@@ -99,12 +100,20 @@ export default function Files() {
 			title={ __( 'Files', 'gemoffload' ) }
 			description={ __( 'Every object in your buckets, one row per file and image size.', 'gemoffload' ) }
 			actions={
-				<button type="button" className="gemoffload-btn gemoffload-btn--outline" onClick={ () => setConfirmAll( true ) }>
-					<RotateCcw size={ 15 } />
-					{ __( 'Retry all failed', 'gemoffload' ) }
-				</button>
+				<div className="flex flex-wrap gap-2">
+					{ exportUrl && (
+						<a className="gemoffload-btn gemoffload-btn--outline" href={ exportUrl }>
+							{ __( 'Export failed (CSV)', 'gemoffload' ) }
+						</a>
+					) }
+					<button type="button" className="gemoffload-btn gemoffload-btn--outline" onClick={ () => setConfirmAll( true ) }>
+						<RotateCcw size={ 15 } />
+						{ __( 'Retry all failed', 'gemoffload' ) }
+					</button>
+				</div>
 			}
 		>
+			<BackupNotice className="mb-6" />
 			<div className="gemoffload-card overflow-hidden">
 				<div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--gemoffload-border-color)] px-4 py-3">
 					<div className="gemoffload-tabs">

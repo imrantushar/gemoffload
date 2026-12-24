@@ -230,7 +230,7 @@ const customSteps = ( s, c ) => [
 
 // ── Guide ────────────────────────────────────────────────────────────────
 
-const Step = ( { step, index } ) => {
+export const Step = ( { step, index } ) => {
 	const fills = ( step.fills || [] ).filter( Boolean );
 	const done = isDone( fills );
 	return (
@@ -313,14 +313,14 @@ const Step = ( { step, index } ) => {
 
 /**
  * Where each Connection field comes from, step by step, for the provider
- * chosen above. Open until the connection is filled in.
+ * chosen above. Always starts closed.
  */
 const SetupGuide = ( { provider, providerLabel, settings, credentials } ) => {
 	const origin = window.location.origin;
 	const steps = provider === 'r2' ? r2Steps( settings, credentials, origin ) : provider === 'aws' ? awsSteps( settings, credentials ) : customSteps( settings, credentials );
 	const filled = steps.flatMap( ( st ) => st.fills || [] );
 	const complete = isDone( filled );
-	const [ open, setOpen ] = useState( ! complete );
+	const [ open, setOpen ] = useState( false );
 
 	return (
 		<div className="rounded-[8px] border border-[var(--gemoffload-border-color)] bg-[var(--gemoffload-secondary-color)]">

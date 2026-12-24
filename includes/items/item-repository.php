@@ -59,6 +59,67 @@ final class ItemRepository {
 		return $row ? Item::from_row( $row ) : null;
 	}
 
+	/**
+	 * The live row recorded for a local file.
+	 */
+	public static function find_by_path( string $path ): ?Item {
+		global $wpdb;
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE local_path = %s AND source_type NOT LIKE %s ORDER BY id DESC LIMIT 1', self::table(), $path, '~%' ) );
+		return $row ? Item::from_row( $row ) : null;
+	}
+
+	/**
+	 * Live rows filtered by context, source ID and status, newest first.
+	 *
+	 * @return array{items:Item[],total:int}
+	 */
+	public static function query( array $args ): array {
+		global $wpdb;
+		$where  = [ 'source_type NOT LIKE %s' ];
+		$values = [ '~%' ];
+
+		if ( ! empty( $args['context'] ) ) {
+			// Media library rows are stored as "attachment".
+			$context  = (string) $args['context'];
+			$where[]  = 'source_type = %s';
+			$values[] = in_array( $context, [ 'media', 'media.private' ], true ) ? 'attachment' : $context;
+		}
+		if ( ! empty( $args['id'] ) ) {
+			$where[]  = 'source_id = %d';
+			$values[] = (int) $args['id'];
+		}
+		if ( ! empty( $args['status'] ) ) {
+			$where[]  = 'status = %s';
+			$values[] = (string) $args['status'];
+		}
+
+		$per_page = max( 1, min( 100, (int) ( $args['per_page'] ?? 20 ) ) );
+		$offset   = ( max( 1, (int) ( $args['page'] ?? 1 ) ) - 1 ) * $per_page;
+		$clause   = implode( ' AND ', $where );
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- fixed fragments with placeholders, built above.
+		$total = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE {$clause}", array_merge( [ self::table() ], $values ) ) );
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- as above.
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM %i WHERE {$clause} ORDER BY id DESC LIMIT %d OFFSET %d", array_merge( [ self::table() ], $values, [ $per_page, $offset ] ) ) );
+
+		return [
+			'items' => array_map( [ Item::class, 'from_row' ], (array) $rows ),
+			'total' => $total,
+		];
+	}
+
+	/**
+	 * Private objects stored in a given bucket (used to spot ones left in the
+	 * public bucket by earlier versions).
+	 */
+	public static function count_private_in( string $bucket ): int {
+		global $wpdb;
+		if ( '' === $bucket ) {
+			return 0;
+		}
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE bucket = %s AND visibility = 'private' AND status = %s", self::table(), $bucket, Item::SYNCED ) );
+	}
+
 	public static function find_variant( string $source_type, int $source_id, string $variant = 'original' ): ?Item {
 		$items = self::for_source( $source_type, $source_id );
 		return $items[ $variant ] ?? null;
@@ -133,10 +194,16 @@ final class ItemRepository {
 	public static function claim( int $id, array $from = [ Item::PENDING, Item::FAILED ] ): bool {
 		global $wpdb;
 		$placeholders = implode( ',', array_fill( 0, count( $from ), '%s' ) );
+		$now          = current_time( 'mysql', true );
 		// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- one placeholder per spread value, built above.
-		$changed = $wpdb->query( $wpdb->prepare( "UPDATE %i SET status = %s, updated_at = %s WHERE id = %d AND status IN ({$placeholders})", self::table(), Item::UPLOADING, current_time( 'mysql', true ), $id, ...$from ) );
+		$changed = $wpdb->query( $wpdb->prepare( "UPDATE %i SET status = %s, updated_at = %s WHERE id = %d AND status IN ({$placeholders})", self::table(), Item::UPLOADING, $now, $id, ...$from ) );
 		self::$cache = [];
-		return 1 === (int) $changed;
+		if ( 0 !== $changed || ! in_array( Item::UPLOADING, $from, true ) ) {
+			return 1 === (int) $changed;
+		}
+		// A continuing upload claimed in the same second as its last write
+		// changes nothing, which MySQL reports as no rows.
+		return (bool) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM %i WHERE id = %d AND status = %s AND updated_at = %s', self::table(), $id, Item::UPLOADING, $now ) );
 	}
 
 	public static function delete( int $id ): void {
@@ -159,7 +226,7 @@ final class ItemRepository {
 	 */
 	public static function where_local_removed( int $limit = 20, int $after_id = 0 ): array {
 		global $wpdb;
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM %i WHERE local_state = 'removed' AND source_type = 'attachment' AND status = %s AND id > %d ORDER BY id ASC LIMIT %d", self::table(), Item::SYNCED, $after_id, $limit ) );
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM %i WHERE local_state = 'removed' AND status = %s AND id > %d ORDER BY id ASC LIMIT %d", self::table(), Item::SYNCED, $after_id, $limit ) );
 		return array_map( [ Item::class, 'from_row' ], (array) $rows );
 	}
 

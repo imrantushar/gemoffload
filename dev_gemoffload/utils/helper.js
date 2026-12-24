@@ -31,7 +31,21 @@ export const API = axios.create( {
 export const errorMessage = ( error ) =>
 	error?.response?.data?.message ?? error?.message ?? __( 'Something went wrong.', 'gemoffload' );
 
+/**
+ * The server holds an action back until the site has a recent backup. That is
+ * a question for the person, not an error to toast: the screen asks, then
+ * sends the action again acknowledged.
+ */
+export const backupNeeded = ( error ) => {
+	const data = error?.response?.data;
+	return data?.code === 'gemoffload_backup_needed' ? { code: data.code, message: data.message, backup: data.data?.backup } : null;
+};
+
 export const handleSliceError = ( thunkAPI, error ) => {
+	const ask = backupNeeded( error );
+	if ( ask ) {
+		return thunkAPI.rejectWithValue( ask );
+	}
 	thunkAPI.dispatch(
 		showNotification( { message: errorMessage( error ), isShow: true, type: 'error' } )
 	);

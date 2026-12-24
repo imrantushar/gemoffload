@@ -31,8 +31,20 @@ final class Credentials {
 		return '' !== self::access_key_id() && '' !== (string) self::secret();
 	}
 
-	public static function access_key_id(): string {
-		if ( defined( 'GEMOFFLOAD_ACCESS_KEY_ID' ) ) {
+	/**
+	 * Whether a wp-config.php constant is in use: it exists, and the details
+	 * are kept in wp-config.php. Kept in the database, constants are ignored.
+	 *
+	 * @param string   $field  A key of Settings::CONFIG_CONSTANTS.
+	 * @param bool|null $config Pretend the details are (not) kept in wp-config.php; null follows the saved choice.
+	 */
+	public static function from_config( string $field, ?bool $config = null ): bool {
+		$config = $config ?? \GemOffload\Settings::from_config();
+		return $config && defined( \GemOffload\Settings::CONFIG_CONSTANTS[ $field ] ?? '' );
+	}
+
+	public static function access_key_id( ?bool $config = null ): string {
+		if ( self::from_config( 'access_key_id', $config ) ) {
 			return (string) GEMOFFLOAD_ACCESS_KEY_ID;
 		}
 		return (string) ( self::stored()['access_key_id'] ?? '' );
@@ -41,8 +53,8 @@ final class Credentials {
 	/**
 	 * @return string|null Null when a secret is stored but can't be decrypted.
 	 */
-	public static function secret(): ?string {
-		if ( defined( 'GEMOFFLOAD_SECRET_ACCESS_KEY' ) ) {
+	public static function secret( ?bool $config = null ): ?string {
+		if ( self::from_config( 'secret_access_key', $config ) ) {
 			return (string) GEMOFFLOAD_SECRET_ACCESS_KEY;
 		}
 
@@ -70,7 +82,7 @@ final class Credentials {
 	 * True when a secret is stored but the encryption key changed since.
 	 */
 	public static function needs_reentry(): bool {
-		if ( defined( 'GEMOFFLOAD_SECRET_ACCESS_KEY' ) ) {
+		if ( self::from_config( 'secret_access_key' ) ) {
 			return false;
 		}
 		$stored = self::stored();
@@ -169,11 +181,19 @@ final class Credentials {
 			'has_secret'        => (bool) $secret,
 			'needs_reentry'     => self::needs_reentry(),
 			'profiles'          => self::profiles_for_display(),
+			// In use from wp-config.php: shown locked.
 			'locked'            => [
-				'provider'          => defined( 'GEMOFFLOAD_PROVIDER' ),
-				'account_id'        => defined( 'GEMOFFLOAD_ACCOUNT_ID' ),
-				'access_key_id'     => defined( 'GEMOFFLOAD_ACCESS_KEY_ID' ),
-				'secret_access_key' => defined( 'GEMOFFLOAD_SECRET_ACCESS_KEY' ),
+				'provider'          => self::from_config( 'provider' ),
+				'account_id'        => self::from_config( 'account_id' ),
+				'access_key_id'     => self::from_config( 'access_key_id' ),
+				'secret_access_key' => self::from_config( 'secret_access_key' ),
+			],
+			// Which constants exist, whichever way the details are kept.
+			'constants_present' => [
+				'provider'          => \GemOffload\Settings::constant_present( 'provider' ),
+				'account_id'        => \GemOffload\Settings::constant_present( 'account_id' ),
+				'access_key_id'     => \GemOffload\Settings::constant_present( 'access_key_id' ),
+				'secret_access_key' => \GemOffload\Settings::constant_present( 'secret_access_key' ),
 			],
 		];
 	}

@@ -33,6 +33,7 @@ const itemsSlice = createSlice( {
 		data: [],
 		total: 0,
 		sources: [],
+		exportUrl: '',
 		loading: false,
 	},
 	reducers: {},
@@ -46,6 +47,7 @@ const itemsSlice = createSlice( {
 				state.data = action.payload.items;
 				state.total = action.payload.total;
 				state.sources = action.payload.sources || [];
+				state.exportUrl = action.payload.export_url || '';
 			} )
 			.addCase( getItems.rejected, ( state ) => {
 				state.loading = false;

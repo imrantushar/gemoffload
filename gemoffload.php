@@ -22,7 +22,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 define( 'GEMOFFLOAD_VERSION', '1.0.0' );
-define( 'GEMOFFLOAD_DB_VERSION', '1.0.0' );
+define( 'GEMOFFLOAD_DB_VERSION', '1.1.0' );
 define( 'GEMOFFLOAD_PLUGIN_SLUG', 'gemoffload' );
 define( 'GEMOFFLOAD_PLUGIN_FILE', __FILE__ );
 define( 'GEMOFFLOAD_ROOT_DIR_PATH', plugin_dir_path( __FILE__ ) );

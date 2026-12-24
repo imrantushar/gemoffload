@@ -11,8 +11,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /**
  * Daily: abort multipart uploads older than 24 hours, unstick rows a dead
- * worker left in "uploading", and remove files that were brought back on
- * demand when Offload mode says they shouldn't be local.
+ * worker left in "uploading", remove files that were brought back on demand
+ * when Offload mode says they shouldn't be local, and queue again any
+ * unfinished work that has nothing waiting for it.
  *
  * phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- custom table.
  */
@@ -22,6 +23,9 @@ final class CleanupJob {
 		if ( ! Manager::available() ) {
 			return;
 		}
+
+		\GemOffload\Security\BucketCheck::refresh();
+		\GemOffload\Items\LocalCopy::purge( DAY_IN_SECONDS );
 
 		global $wpdb;
 		$table = ItemRepository::table();
@@ -67,9 +71,25 @@ final class CleanupJob {
 		// Product files saved in ways no hook saw (imports, direct edits).
 		\GemOffload\Integrations\Integrations::schedule_reconcile();
 
-		// Deletes that are still waiting.
+		self::resume_unfinished();
+	}
+
+	/**
+	 * Work whose next action was lost (a worker that died, storage switched
+	 * off mid-run). Queueing never doubles an action that is already waiting.
+	 */
+	private static function resume_unfinished(): void {
 		if ( ItemRepository::ids_with_status( Item::DELETING, 1 ) ) {
 			Queue::enqueue( Queue::DELETE );
+		}
+		if ( ItemRepository::ids_with_status( Item::PENDING, 1 ) ) {
+			Queue::enqueue( Queue::REQUEUE, [ 'pending' ] );
+		}
+		if ( 'running' === MigrateJob::state()['status'] ) {
+			Queue::enqueue( Queue::MIGRATE );
+		}
+		if ( 'running' === DownloadBackJob::state()['status'] ) {
+			Queue::enqueue( Queue::DOWNLOAD_BACK );
 		}
 	}
 

@@ -17,11 +17,24 @@ class Settings {
 
 	const LOCAL_FILE_LEVELS = [ 'keep', 'remove_sizes', 'remove_all' ];
 
+	/** Where the account ID and access keys are kept. */
+	const KEYS_IN = [ 'database', 'wp_config' ];
+
+	/** The wp-config.php constants of the connection. */
+	const CONFIG_CONSTANTS = [
+		'provider'          => 'GEMOFFLOAD_PROVIDER',
+		'account_id'        => 'GEMOFFLOAD_ACCOUNT_ID',
+		'access_key_id'     => 'GEMOFFLOAD_ACCESS_KEY_ID',
+		'secret_access_key' => 'GEMOFFLOAD_SECRET_ACCESS_KEY',
+	];
+
 	public static function defaults(): array {
 		return [
 			'schema_version'   => 1,
 			'enabled'          => false,
 			'provider'         => 'r2',
+			// 'database' or 'wp_config'. Chosen on the Connection screen.
+			'keys_in'          => 'database',
 			'endpoint'         => [
 				'account_id'   => '',
 				'jurisdiction' => '',
@@ -42,18 +55,19 @@ class Settings {
 			// on the Connection screen doesn't carry R2 values over to S3.
 			'profiles'         => [],
 			'path_prefix'      => 'wp-content/uploads',
+			// The folder public files start with, when chosen; '' follows the uploads folder.
+			'custom_path_prefix' => '',
 			'media'            => [
-				'offload'     => true,
-				'local_files' => 'keep',
+				'offload'       => true,
+				'local_files'   => 'keep',
+				// Deleting a media file also deletes its cloud copy.
+				'mirror_delete' => true,
+				// Every public upload gets a folder named after its contents.
+				'version_files' => false,
 			],
 			'signed_url_ttl'   => 300,
 			'private_delivery' => 'redirect',
 			'contexts'         => [],
-			'backups'          => [
-				'enabled'   => false,
-				'frequency' => 'daily',
-				'keep_days' => 30,
-			],
 			'theme'            => [
 				'default_mode' => 'light',
 			],
@@ -74,18 +88,70 @@ class Settings {
 
 		$settings = self::merge( self::defaults(), $saved );
 
-		// Not a choice: always where WordPress keeps uploads (see path_prefix()).
-		$settings['path_prefix'] = self::path_prefix();
+		// The folder in use: the chosen one, or where WordPress keeps uploads.
+		$settings['path_prefix'] = self::prefix_for( (string) $settings['custom_path_prefix'] );
 
-		// Constants win over stored values.
-		if ( defined( 'GEMOFFLOAD_PROVIDER' ) && in_array( GEMOFFLOAD_PROVIDER, self::PROVIDERS, true ) ) {
-			$settings['provider'] = GEMOFFLOAD_PROVIDER;
-		}
-		if ( defined( 'GEMOFFLOAD_ACCOUNT_ID' ) ) {
-			$settings['endpoint']['account_id'] = (string) GEMOFFLOAD_ACCOUNT_ID;
+		$settings['keys_in'] = self::keys_in();
+
+		// Where the details are kept in wp-config.php, its constants win over
+		// stored values. Kept in the database, they are not looked at.
+		if ( self::from_config() ) {
+			if ( self::constant_present( 'provider' ) && in_array( GEMOFFLOAD_PROVIDER, self::PROVIDERS, true ) ) {
+				$settings['provider'] = GEMOFFLOAD_PROVIDER;
+			}
+			if ( self::constant_present( 'account_id' ) ) {
+				$settings['endpoint']['account_id'] = (string) GEMOFFLOAD_ACCOUNT_ID;
+			}
 		}
 
 		return $settings;
+	}
+
+	/**
+	 * Where the account ID and access keys are kept. A choice that was never
+	 * saved follows the site: wp-config.php when any of its constants is set,
+	 * so a site set up that way before this choice existed keeps working.
+	 *
+	 * Reads the option directly: get() and Credentials both ask this.
+	 */
+	public static function keys_in(): string {
+		$saved = get_option( self::OPTION, [] );
+		$value = is_array( $saved ) ? (string) ( $saved['keys_in'] ?? '' ) : '';
+		if ( in_array( $value, self::KEYS_IN, true ) ) {
+			return $value;
+		}
+		foreach ( array_keys( self::CONFIG_CONSTANTS ) as $field ) {
+			if ( self::constant_present( $field ) ) {
+				return 'wp_config';
+			}
+		}
+		return 'database';
+	}
+
+	public static function from_config(): bool {
+		return 'wp_config' === self::keys_in();
+	}
+
+	/**
+	 * Whether one wp-config.php constant exists and is not empty, whichever
+	 * way the details are kept: only PHP can see a constant, so the screen
+	 * is told rather than left to guess.
+	 *
+	 * @param string $field A key of CONFIG_CONSTANTS.
+	 */
+	public static function constant_present( string $field ): bool {
+		$name = self::CONFIG_CONSTANTS[ $field ] ?? '';
+		return '' !== $name && defined( $name ) && '' !== trim( (string) constant( $name ) );
+	}
+
+	/**
+	 * The constants the connection needs for a provider: the keys, and the
+	 * account ID for Cloudflare R2.
+	 *
+	 * @return string[] Keys of CONFIG_CONSTANTS.
+	 */
+	public static function required_constants( string $provider ): array {
+		return 'r2' === $provider ? [ 'account_id', 'access_key_id', 'secret_access_key' ] : [ 'access_key_id', 'secret_access_key' ];
 	}
 
 	public static function value( string $path, $default = null ) {
@@ -107,6 +173,7 @@ class Settings {
 		$merged  = self::merge( $current, $data );
 
 		$provider = in_array( $merged['provider'], self::PROVIDERS, true ) ? $merged['provider'] : 'r2';
+		$keys_in  = in_array( $merged['keys_in'] ?? '', self::KEYS_IN, true ) ? $merged['keys_in'] : self::keys_in();
 
 		// Every provider keeps its own connection; the active one is also
 		// the top-level endpoint and buckets the rest of the plugin reads.
@@ -119,26 +186,30 @@ class Settings {
 			}
 		}
 
+		// Kept in wp-config.php, the account ID is not also kept here.
+		if ( 'wp_config' === $keys_in ) {
+			$profiles[ $provider ]['endpoint']['account_id'] = '';
+		}
+
 		$clean = [
 			'schema_version'   => 1,
 			'enabled'          => ! empty( $merged['enabled'] ),
 			'provider'         => $provider,
+			'keys_in'          => $keys_in,
 			'endpoint'         => $profiles[ $provider ]['endpoint'],
 			'buckets'          => $profiles[ $provider ]['buckets'],
 			'profiles'         => $profiles,
-			'path_prefix'      => self::path_prefix(),
+			'path_prefix'      => self::prefix_for( (string) $merged['custom_path_prefix'] ),
+			'custom_path_prefix' => self::clean_prefix( (string) $merged['custom_path_prefix'] ),
 			'media'            => [
-				'offload'     => ! empty( $merged['media']['offload'] ),
-				'local_files' => in_array( $merged['media']['local_files'], self::LOCAL_FILE_LEVELS, true ) ? $merged['media']['local_files'] : 'keep',
+				'offload'       => ! empty( $merged['media']['offload'] ),
+				'local_files'   => in_array( $merged['media']['local_files'], self::LOCAL_FILE_LEVELS, true ) ? $merged['media']['local_files'] : 'keep',
+				'mirror_delete' => ! empty( $merged['media']['mirror_delete'] ),
+				'version_files' => ! empty( $merged['media']['version_files'] ),
 			],
 			'signed_url_ttl'   => max( 1, min( 604800, (int) $merged['signed_url_ttl'] ) ),
 			'private_delivery' => in_array( $merged['private_delivery'], [ 'redirect', 'stream' ], true ) ? $merged['private_delivery'] : 'redirect',
 			'contexts'         => self::sanitize_contexts( is_array( $merged['contexts'] ) ? $merged['contexts'] : [] ),
-			'backups'          => [
-				'enabled'   => ! empty( $merged['backups']['enabled'] ),
-				'frequency' => in_array( $merged['backups']['frequency'] ?? '', [ 'daily', 'weekly' ], true ) ? $merged['backups']['frequency'] : 'daily',
-				'keep_days' => in_array( (int) ( $merged['backups']['keep_days'] ?? 0 ), [ 7, 14, 30, 90 ], true ) ? (int) $merged['backups']['keep_days'] : 30,
-			],
 			'theme'            => [
 				'default_mode' => 'dark' === ( $merged['theme']['default_mode'] ?? '' ) ? 'dark' : 'light',
 			],
@@ -158,12 +229,21 @@ class Settings {
 	}
 
 	/**
-	 * The folder public media keys start with: the uploads folder's path on
-	 * this site, so a file's cloud address mirrors its local one
-	 * (wp-content/uploads/2026/10/photo.jpg). On a multisite subsite it
-	 * includes sites/<id>, so subsites never overwrite each other's files.
+	 * The folder public media keys start with: the one chosen in the settings,
+	 * or the uploads folder's path on this site.
 	 */
 	public static function path_prefix(): string {
+		$saved = get_option( self::OPTION, [] );
+		return self::prefix_for( is_array( $saved ) ? (string) ( $saved['custom_path_prefix'] ?? '' ) : '' );
+	}
+
+	/**
+	 * The uploads folder's path on this site, so a file's cloud address mirrors
+	 * its local one (wp-content/uploads/2026/10/photo.jpg). On a multisite
+	 * subsite it includes sites/<id>, so subsites never overwrite each other's
+	 * files. Files stored before a folder could be chosen are under this one.
+	 */
+	public static function automatic_path_prefix(): string {
 		$uploads = wp_get_upload_dir();
 		$path    = (string) wp_parse_url( (string) $uploads['baseurl'], PHP_URL_PATH );
 		$home    = (string) wp_parse_url( home_url(), PHP_URL_PATH );
@@ -174,15 +254,54 @@ class Settings {
 			$path = substr( $path, strlen( untrailingslashit( $home ) ) );
 		}
 
-		$prefix = trim( (string) preg_replace( '#[^A-Za-z0-9/_.-]#', '', $path ), '/' );
+		$prefix = self::clean_prefix( $path );
 
+		return self::filtered_prefix( '' !== $prefix ? $prefix : 'wp-content/uploads' );
+	}
+
+	/** The folder in use for a chosen value ('' means automatic). */
+	private static function prefix_for( string $custom ): string {
+		$custom = self::clean_prefix( $custom );
+		if ( '' === $custom ) {
+			return self::automatic_path_prefix();
+		}
+		if ( is_multisite() && ! is_main_site() ) {
+			$custom .= '/sites/' . get_current_blog_id();
+		}
+		return self::filtered_prefix( $custom );
+	}
+
+	private static function filtered_prefix( string $prefix ): string {
 		/**
 		 * Filters the folder public media keys start with. Changing it only
 		 * affects files uploaded afterwards; stored files keep their keys.
 		 *
 		 * @param string $prefix For example "wp-content/uploads".
 		 */
-		return trim( (string) apply_filters( 'gemoffload/path_prefix', '' !== $prefix ? $prefix : 'wp-content/uploads' ), '/' );
+		return trim( (string) apply_filters( 'gemoffload/path_prefix', $prefix ), '/' );
+	}
+
+	/** A folder path safe to start a key with: no odd characters, no "." or "..". */
+	public static function clean_prefix( string $prefix ): string {
+		$prefix = (string) preg_replace( '#[^A-Za-z0-9/_.-]#', '', str_replace( '\\', '/', trim( $prefix ) ) );
+		$parts  = array_filter( explode( '/', $prefix ), function ( $part ) {
+			return '' !== trim( $part, '.' );
+		} );
+		return substr( implode( '/', $parts ), 0, 200 );
+	}
+
+	/** Whether deleting a media file deletes its cloud copy too. */
+	public static function mirrors_delete(): bool {
+		return (bool) self::value( 'media.mirror_delete', true );
+	}
+
+	/**
+	 * Whether new public files get a folder named after their contents. Always
+	 * when cloud copies are kept after a delete, so that a later upload with
+	 * the same name never overwrites one.
+	 */
+	public static function versions_files(): bool {
+		return (bool) self::value( 'media.version_files', false ) || ! self::mirrors_delete();
 	}
 
 	/**
@@ -237,13 +356,25 @@ class Settings {
 		$s    = self::get();
 		$name = 'private' === $visibility ? $s['buckets']['private']['name'] : $s['buckets']['public']['name'];
 
-		// One bucket configured: it serves both kinds. Private files then still
-		// get signed URLs, but the admin is warned that the bucket must not be public.
-		if ( '' === $name ) {
-			$name = 'private' === $visibility ? $s['buckets']['public']['name'] : $s['buckets']['private']['name'];
+		// A private file never falls back to the public bucket: no usable
+		// private bucket, no bucket at all.
+		if ( 'private' === $visibility ) {
+			return self::has_private_bucket() ? $name : '';
 		}
 
-		return $name;
+		// Only a private bucket: it may hold public files too.
+		return '' !== $name ? $name : $s['buckets']['private']['name'];
+	}
+
+	/**
+	 * A private bucket of its own, not the public one under another role, and
+	 * not found to be publicly readable.
+	 */
+	public static function has_private_bucket(): bool {
+		$buckets = self::get()['buckets'];
+		$name    = (string) $buckets['private']['name'];
+
+		return '' !== $name && $name !== $buckets['public']['name'] && ! Security\BucketCheck::exposed();
 	}
 
 	private static function bucket_name( $name ): string {
