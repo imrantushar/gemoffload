@@ -194,6 +194,11 @@ const BackupList = ( { data, setData, dispatch, goTo } ) => {
 										<div className="text-[12px] text-[var(--gemoffload-text-muted)]">
 											{ formatBytes( row.size ) } · { 'incremental' === row.type ? __( 'Incremental', 'gemoffload' ) : __( 'Full', 'gemoffload' ) } · { row.trigger }
 										</div>
+										{ row.lost > 0 && (
+											<span className="mt-1 inline-block" title={ __( 'These were missing from cloud storage when the backup ran, so they are not in it. The log names them.', 'gemoffload' ) }>
+												<StatusPill status="warning" label={ sprintf( /* translators: %d: number of files */ _n( '%d file left out', '%d files left out', row.lost, 'gemoffload' ), row.lost ) } />
+											</span>
+										) }
 									</td>
 									<td className="text-[12px]">{ row.components.map( ( c ) => PARTS[ c ] || c ).join( ', ' ) }</td>
 									<td>

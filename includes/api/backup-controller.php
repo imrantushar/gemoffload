@@ -115,6 +115,8 @@ final class BackupController {
 				'site'         => $m['site']['home'],
 				'destinations' => $entry['destinations'],
 				'failed'       => (object) ( $entry['failed'] ?? [] ),
+				// Offloaded files that were gone from storage, so are not in this backup.
+				'lost'         => (int) ( $m['stats']['lost'] ?? 0 ),
 			];
 		}
 
