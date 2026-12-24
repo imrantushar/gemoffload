@@ -102,7 +102,7 @@ final class BackupCommand {
 		if ( 'ok' === $last['status'] ) {
 			WP_CLI::success( "Backup {$id} stored." );
 		} elseif ( 'partial' === $last['status'] ) {
-			WP_CLI::warning( "Backup {$id} stored, but a destination failed: {$last['message']}" );
+			WP_CLI::warning( "Backup {$id} stored, with a problem: {$last['message']}" );
 		} else {
 			WP_CLI::error( "Backup {$id} failed: {$last['message']}" );
 		}

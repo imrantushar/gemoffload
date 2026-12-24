@@ -18,7 +18,7 @@ final class Notifier {
 		}
 		$labels = [
 			'ok'      => __( 'Backup finished', 'gemoffload' ),
-			'partial' => __( 'Backup stored, but a destination failed', 'gemoffload' ),
+			'partial' => __( 'Backup stored, with a problem', 'gemoffload' ),
 			'failed'  => __( 'Backup FAILED', 'gemoffload' ),
 		];
 		self::send( $labels[ $result['status'] ], trim( $result['id'] . "\n" . $result['message'] ), $result['status'] );

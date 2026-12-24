@@ -322,6 +322,7 @@ final class Job {
 			'bytes'  => 0,
 			'cloud'  => 0,
 			'missed' => 0,
+			'lost'   => 0,
 		];
 		$parent = $state['parent'] ? Catalog::index( $state['parent'] ) : null;
 		foreach ( $state['scan'] as $component => $scan ) {
@@ -329,6 +330,7 @@ final class Job {
 			$stats['bytes']  += $scan['bytes'];
 			$stats['cloud']  += $scan['cloud'];
 			$stats['missed'] += $state['archive'][ $component ]['missed'] ?? 0;
+			$stats['lost']   += $state['archive'][ $component ]['lost'] ?? 0;
 			$index[ $component ] = [];
 			$list                = fopen( "{$dir}/{$component}.list", 'rb' );
 			while ( $list && false !== ( $line = fgets( $list ) ) ) {
@@ -419,10 +421,19 @@ final class Job {
 			'trusted'      => true,
 			'finished'     => microtime( true ),
 		] );
+		$lost    = (int) $manifest['stats']['lost'];
+		$message = implode( ' ', $state['failed'] );
+		if ( $lost ) {
+			$message = trim( $message . ' ' . sprintf(
+				/* translators: %d: number of files */
+				_n( '%d file was left out because it is missing from cloud storage. The log names it.', '%d files were left out because they are missing from cloud storage. The log names them.', $lost, 'gemoffload' ),
+				$lost
+			) );
+		}
 		Workspace::log( $state['id'], 'Finished.' );
 		Workspace::remove_tree( $dir );
 		Workspace::forget( self::STATE );
-		self::record( $state, $state['failed'] ? 'partial' : 'ok', implode( ' ', $state['failed'] ) );
+		self::record( $state, ( $state['failed'] || $lost ) ? 'partial' : 'ok', $message );
 		// Not during a restore: it must not delete what it is restoring.
 		if ( 'pre-restore' !== $state['trigger'] ) {
 			Catalog::apply_retention( $state['id'] );

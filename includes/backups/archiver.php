@@ -1,6 +1,7 @@
 <?php
 namespace GemOffload\Backups;
 
+use GemOffload\Http\StorageException;
 use GemOffload\Items\ItemRepository;
 use GemOffload\Manager;
 
@@ -30,6 +31,7 @@ final class Archiver {
 			'parts'  => [],
 			'index'  => 0,
 			'missed' => 0,
+			'lost'   => 0,
 		];
 	}
 
@@ -103,7 +105,13 @@ final class Archiver {
 				$source = self::source( $component, $root, $relative, $item_id, $dir );
 				if ( null === $state['file'] ) {
 					if ( null === $source || ! is_readable( $source ) ) {
-						Workspace::log( $job_id, "Skipped, no longer readable: {$component}/{$relative}" );
+						if ( $item_id ) {
+							// Offloaded, and the object is gone from storage: nothing to pack, and no way to get it back from here.
+							Workspace::log( $job_id, "Skipped, missing from cloud storage: {$component}/{$relative}" );
+							$state['lost'] = (int) ( $state['lost'] ?? 0 ) + 1;
+						} else {
+							Workspace::log( $job_id, "Skipped, no longer readable: {$component}/{$relative}" );
+						}
 						++$state['missed'];
 						$state['offset'] = ftell( $in );
 						continue;
@@ -165,7 +173,7 @@ final class Archiver {
 		}
 	}
 
-	/** The path to read, downloading an offloaded file to a temporary copy. */
+	/** The path to read, downloading an offloaded file to a temporary copy. Null when there is nothing to read. */
 	private static function source( string $component, string $root, string $relative, int $item_id, string $dir ): ?string {
 		if ( ! $item_id ) {
 			$path = $root . '/' . $relative;
@@ -177,10 +185,21 @@ final class Archiver {
 		$temp = $dir . '/cloud-' . $item_id;
 		if ( ! file_exists( $temp ) ) {
 			$item = ItemRepository::find( $item_id );
-			if ( ! $item || ! Manager::available() ) {
+			if ( ! Manager::available() ) {
 				throw new BackupException( sprintf( /* translators: %s: file */ __( 'The offloaded file %s could not be fetched from storage.', 'gemoffload' ), $relative ) );
 			}
-			Manager::driver()->get( $item->bucket, $item->object_key, $temp );
+			if ( ! $item ) {
+				return null;
+			}
+			try {
+				Manager::driver()->get( $item->bucket, $item->object_key, $temp );
+			} catch ( StorageException $e ) {
+				// Only "no such object" leaves the file out. A bad key, a missing bucket or a timeout still stops the backup.
+				if ( StorageException::KIND_NOT_FOUND !== $e->kind() ) {
+					throw $e;
+				}
+				return null;
+			}
 		}
 		return $temp;
 	}
