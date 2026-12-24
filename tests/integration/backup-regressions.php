@@ -2,10 +2,17 @@
 // Backup regressions found in the 1.0.0 test report: folders named "cache" inside
 // plugin code were left out of the files backup (and removed by a restore), and
 // a run of large database rows was read 500 at a time, exhausting PHP's memory.
+// Also: a file offloaded to storage that is no longer there is left out and named,
+// where it used to stop the whole backup.
+use GemOffload\Backups\Backups;
+use GemOffload\Backups\Catalog;
 use GemOffload\Backups\Config;
 use GemOffload\Backups\DbDumper;
 use GemOffload\Backups\FileList;
+use GemOffload\Backups\Job;
 use GemOffload\Backups\Workspace;
+use GemOffload\Items\Item;
+use GemOffload\Items\ItemRepository;
 
 global $wpdb;
 function check( string $name, bool $ok, string $detail = '' ) { echo ( $ok ? 'PASS ' : 'FAIL ' ) . $name . ( '' !== $detail ? ": $detail" : '' ) . "\n"; }
@@ -96,4 +103,60 @@ unlink( $file );
 Workspace::remove_tree( $plugin );
 Workspace::remove_tree( "$uploads/cache" );
 Workspace::remove_tree( "$uploads/gallery" );
+Workspace::remove_tree( "$uploads/2026" );
+
+// ── Cloud files: one gone from storage is left out and named, the rest is kept ──
+$store = dirname( untrailingslashit( ABSPATH ) ) . '/backup-store-lost';
+Workspace::remove_tree( $store );
+wp_mkdir_p( $store );
+Config::save( [
+	'destinations' => [ [ 'id' => 'disk', 'type' => 'local', 'label' => 'Disk', 'enabled' => true, 'settings' => [ 'path' => $store ] ] ],
+	'components'   => [ 'uploads' ],
+] );
+put( "$uploads/2026/on-server.jpg", 'ON-SERVER' );
+put( getenv( 'GO_MOCK' ) . '/priv/lost-test/here.jpg', 'CLOUD-HERE' );
+foreach ( [ 'here' => 7001, 'gone' => 7002 ] as $name => $source ) {
+	ItemRepository::upsert( [ 'source_type' => 'test', 'source_id' => $source, 'variant' => 'original', 'provider' => 'custom', 'bucket' => 'priv', 'object_key' => "lost-test/$name.jpg", 'local_path' => "$uploads/2026/$name.jpg", 'status' => Item::SYNCED, 'local_state' => 'removed', 'size_bytes' => 10 ] );
+}
+function run_to_end(): array { for ( $i = 0; $i < 500 && Job::current(); $i++ ) { Job::step(); } return (array) Workspace::read( 'last' ); }
+function stored_files( string $store ): string { $all = ''; foreach ( (array) glob( "$store/*uploads*.tar.gz" ) as $part ) { $all .= (string) gzdecode( (string) file_get_contents( $part ) ); } return $all; }
+
+Backups::start();
+$last = run_to_end();
+$log  = Workspace::read_log( (string) ( $last['id'] ?? '' ) );
+check( 'cloud files: a missing object does not stop the backup', in_array( $last['status'] ?? '', [ 'partial', 'ok' ], true ), ( $last['status'] ?? '' ) . ' ' . ( $last['message'] ?? '' ) );
+check( 'cloud files: it ends as partial and says how many were left out', 'partial' === ( $last['status'] ?? '' ) && false !== strpos( (string) $last['message'], '1 file' ) && false !== strpos( (string) $last['message'], 'cloud storage' ), (string) ( $last['message'] ?? '' ) );
+check( 'cloud files: the log names the missing file', false !== strpos( $log, 'missing from cloud storage: uploads/2026/gone.jpg' ), $log );
+$packed = stored_files( $store );
+check( 'cloud files: the file on the server and the one fetched from storage are in the backup', false !== strpos( $packed, 'ON-SERVER' ) && false !== strpos( $packed, 'CLOUD-HERE' ) && false !== strpos( $packed, '2026/here.jpg' ) );
+check( 'cloud files: the missing one is not', false === strpos( $packed, 'gone.jpg' ) );
+$entry = Catalog::get( (string) ( $last['id'] ?? '' ) );
+check( 'cloud files: the manifest counts it', 1 === (int) ( $entry['manifest']['stats']['lost'] ?? 0 ), wp_json_encode( $entry['manifest']['stats'] ?? null ) );
+
+// A backup that left files out never stands in for an earlier scheduled one, and never starts an increment.
+$entry['manifest']['trigger'] = 'scheduled';
+Catalog::put( $entry );
+$older = $entry;
+$older['id'] = '20200101-000000-aaaaaa';
+$older['manifest']['id'] = $older['id'];
+$older['manifest']['created'] = time() - DAY_IN_SECONDS;
+$older['manifest']['stats']['lost'] = 0;
+Catalog::put( $older );
+Config::save( [ 'schedule' => [ 'files' => [ 'frequency' => 'daily', 'replace' => true ] ] ] );
+$kept = Catalog::apply_retention();
+check( 'cloud files: the earlier scheduled backup is kept', null !== Catalog::get( $older['id'] ) && 0 === $kept, "removed $kept" );
+check( 'cloud files: and it is not the base of an increment', null === Catalog::incremental_parent( [ 'uploads' ], false ) );
+Catalog::forget( $older['id'] );
+Catalog::delete( (string) $last['id'] );
+
+// With storage switched off every cloud file would look missing. That must stop the backup, not thin it out.
+update_option( 'gemoffload_settings', array_replace( (array) get_option( 'gemoffload_settings' ), [ 'enabled' => false ] ) );
+Backups::start();
+$last = run_to_end();
+check( 'cloud files: storage switched off still stops the backup', 'failed' === ( $last['status'] ?? '' ) && false !== strpos( (string) ( $last['message'] ?? '' ), 'could not be fetched from storage' ), ( $last['status'] ?? '' ) . ' ' . ( $last['message'] ?? '' ) );
+update_option( 'gemoffload_settings', array_replace( (array) get_option( 'gemoffload_settings' ), [ 'enabled' => true ] ) );
+
+foreach ( [ 7001, 7002 ] as $source ) { ItemRepository::forget( 'test', $source ); }
+$wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE source_type = %s', ItemRepository::table(), 'test' ) );
+Workspace::remove_tree( $store );
 Workspace::remove_tree( "$uploads/2026" );
