@@ -117,7 +117,8 @@ final class Catalog {
 			if ( array_values( array_intersect( $m['components'], FileList::FILE_COMPONENTS ) ) !== $components ) {
 				continue;
 			}
-			if ( empty( $entry['trusted'] ) || (bool) $m['encrypted'] !== $encrypted || ! is_readable( Workspace::base() . "/index/{$id}.json.gz" ) ) {
+			// An increment skips files unchanged since its parent, so a parent that left files out would leave them out for good.
+			if ( empty( $entry['trusted'] ) || (bool) $m['encrypted'] !== $encrypted || ! empty( $m['stats']['lost'] ) || ! is_readable( Workspace::base() . "/index/{$id}.json.gz" ) ) {
 				return null;
 			}
 			$length = count( self::chain( $id ) );
@@ -166,7 +167,8 @@ final class Catalog {
 			if ( ! array_diff( $m['components'], $covered ) ) {
 				$out[ $id ] = true;
 			}
-			if ( ! empty( $entry['failed'] ) ) {
+			// One that left cloud files out may be the only backup holding them.
+			if ( ! empty( $entry['failed'] ) || ! empty( $m['stats']['lost'] ) ) {
 				continue;
 			}
 			foreach ( $m['components'] as $component ) {
